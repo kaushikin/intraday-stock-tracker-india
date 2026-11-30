@@ -1,11 +1,11 @@
-import type { PriceData } from '@/contexts/AppContext';
-import { INSTRUMENTS } from './instruments';
+import type { PriceData } from "@/contexts/AppContext";
+import { INSTRUMENTS } from "./instruments";
 import {
   istDateKey,
   isIndianMarketOpen,
   isFreshSignalWindowOpenIST,
-} from './marketHours';
-import { BAR_MS, completedCandles, quoteProblem } from './marketDataQuality';
+} from "./marketHours";
+import { BAR_MS, completedCandles, quoteProblem } from "./marketDataQuality";
 import {
   paperAccount,
   paperStats,
@@ -13,47 +13,48 @@ import {
   type PaperBook,
   type PaperPosition,
   type ExitReason,
-} from './paperBook';
+  type AccountPosition,
+} from "./paperBook";
 import {
   captureComparison,
   comparisonIssues,
   type ComparisonSnapshot,
   type BrokerObservation,
   type MarketComparison,
-} from './researchEvidence';
+} from "./researchEvidence";
 import {
   sizeScannerSetup,
   type ScanConfig,
   type ScanPlan,
-} from './niftyScanner';
-import type { ScannerData } from './scannerFeed';
-import { NIFTY50_SOURCE, type NiftyUniverse } from './nifty50';
+} from "./niftyScanner";
+import type { ScannerData } from "./scannerFeed";
+import { NIFTY50_SOURCE, type NiftyUniverse } from "./nifty50";
 import {
   STRATEGY_VERSION,
   SCANNER_3R_VERSION,
   type CashStrategyVersion,
-} from './paperStrategy';
+} from "./paperStrategy";
 import {
   screenScanner3R,
   sizeScanner3RSetup,
   validateScanConfig3R,
-} from './scanner3R';
+} from "./scanner3R";
 import {
   estimateCashCharges,
   CHARGE_SCHEDULE,
   LEGACY_CHARGE_SCHEDULE_ID,
-} from './brokerCharges';
+} from "./brokerCharges";
 
-export const SCANNER_BOOK_KEY = 'scanner_paper_journal_v1';
+export const SCANNER_BOOK_KEY = "scanner_paper_journal_v1";
 const NIFTY50_ALTERNATE_SOURCE =
-  'https://archives.nseindia.com/content/indices/ind_nifty50list.csv';
-export const SCANNER_BOOK_KIND = 'SCANNER_EXPLORATORY_PAPER';
+  "https://archives.nseindia.com/content/indices/ind_nifty50list.csv";
+export const SCANNER_BOOK_KIND = "SCANNER_EXPLORATORY_PAPER";
 export type ScannerFeeCheck = {
   id: string;
   at: string;
   key: string;
   symbol: string;
-  source: 'BROKER_CALCULATOR' | 'ACCOUNT_TARIFF';
+  source: "BROKER_CALCULATOR" | "ACCOUNT_TARIFF";
   reference: string;
   atStop: number;
   atTarget: number;
@@ -68,7 +69,7 @@ export type ScannerPosition = PaperPosition & {
     plan: ScanPlan;
     comparisonId: string;
     feeId: string;
-    universe: Pick<NiftyUniverse, 'asOf' | 'checkedAt' | 'source'>;
+    universe: Pick<NiftyUniverse, "asOf" | "checkedAt" | "source">;
   };
   exitNotes?: string;
 };
@@ -101,43 +102,53 @@ const asPaperBook = (positions: PaperPosition[]): PaperBook => ({
 });
 export const scannerVersionBook = (
   book: ScannerBook,
-  version: CashStrategyVersion
+  version: CashStrategyVersion,
 ): ScannerBook => ({
   ...book,
   positions: book.positions.filter((p) => p.setup.version === version),
   observations: book.observations.filter(
-    (o) => (o.strategyVersion ?? STRATEGY_VERSION) === version
+    (o) => (o.strategyVersion ?? STRATEGY_VERSION) === version,
   ),
 });
 export const scannerStats = (
   book: ScannerBook,
-  version: CashStrategyVersion = SCANNER_3R_VERSION
+  version: CashStrategyVersion = SCANNER_3R_VERSION,
 ) => paperStats(asPaperBook(scannerVersionBook(book, version).positions));
 export const sharedAccount = (
   scanner: ScannerBook,
   study: PaperBook,
-  now = new Date()
-) => paperAccount(asPaperBook([...study.positions, ...scanner.positions]), now);
+  now = new Date(),
+  swing: AccountPosition[] = [],
+) =>
+  paperAccount(
+    { positions: [...study.positions, ...scanner.positions, ...swing] },
+    now,
+  );
 export function sharedEntryReasons(
   scanner: ScannerBook,
   study: PaperBook,
   risk: number,
   cash: number,
-  now = new Date()
+  now = new Date(),
+  swing: AccountPosition[] = [],
 ) {
-  const account = sharedAccount(scanner, study, now);
+  const account = sharedAccount(scanner, study, now, swing);
   return [
     ...(scanner.positions.some(
-      (p) => p.setup.version === SCANNER_3R_VERSION && sameDay(p.enteredAt, now)
+      (p) =>
+        p.setup.version === SCANNER_3R_VERSION && sameDay(p.enteredAt, now),
     )
-      ? ['Scanner 3R used today’s single-entry allowance across journals.']
+      ? ["Scanner 3R used today’s single-entry allowance across journals."]
       : []),
     ...account.reasons.map((r) => `Across both journals: ${r}`),
+    ...(swing.some((p) => sameDay(p.enteredAt, now))
+      ? ["Swing used today’s single cash-entry allowance."]
+      : []),
     ...(!Number.isFinite(risk) || risk > account.riskBudget + 1e-8
-      ? ['Planned risk exceeds the remaining combined paper budget.']
+      ? ["Planned risk exceeds the remaining combined paper budget."]
       : []),
     ...(!Number.isFinite(cash) || cash > account.availableCapital + 1e-8
-      ? ['Cash exceeds the combined paper account allowance.']
+      ? ["Cash exceeds the combined paper account allowance."]
       : []),
   ];
 }
@@ -147,25 +158,25 @@ export function studySymbols(study: PaperBook, watchlist: string[]) {
     watchlist
       .filter(
         (s) =>
-          INSTRUMENTS[s]?.exchange === 'NSE' &&
-          INSTRUMENTS[s]?.category !== 'INDEX'
+          INSTRUMENTS[s]?.exchange === "NSE" &&
+          INSTRUMENTS[s]?.category !== "INDEX",
       )
       .slice(0, 3)
   );
 }
 function symbolOK(s: string) {
   return (
-    typeof s === 'string' &&
+    typeof s === "string" &&
     /^[A-Z0-9][A-Z0-9&.-]{0,29}$/.test(s) &&
-    !['NIFTY', 'BANKNIFTY'].includes(s)
+    !["NIFTY", "BANKNIFTY"].includes(s)
   );
 }
 function textOK(s: string) {
-  return typeof s === 'string' && !!s.trim() && s.length <= 2000;
+  return typeof s === "string" && !!s.trim() && s.length <= 2000;
 }
 function past(t: string, now: Date) {
   return (
-    typeof t === 'string' &&
+    typeof t === "string" &&
     Number.isFinite(Date.parse(t)) &&
     Date.parse(t) <= now.getTime()
   );
@@ -176,7 +187,7 @@ function sameDay(a: string, now: Date) {
 function validComparison(
   snapshot: ComparisonSnapshot,
   broker: BrokerObservation,
-  now: Date
+  now: Date,
 ) {
   const elapsed = now.getTime() - Date.parse(snapshot.capturedAt);
   if (
@@ -187,10 +198,10 @@ function validComparison(
     !sameDay(snapshot.capturedAt, now)
   )
     throw new Error(
-      'Capture a fresh comparison in this session and save within five minutes.'
+      "Capture a fresh comparison in this session and save within five minutes.",
     );
   if (Date.parse(broker.quoteTime) > now.getTime() + 5000)
-    throw new Error('Broker quote timestamp is in the future.');
+    throw new Error("Broker quote timestamp is in the future.");
   // Revalidate the compact snapshot without requiring the full warm-up history.
   const bar = Date.parse(snapshot.stock.time),
     captured = Date.parse(snapshot.capturedAt);
@@ -199,7 +210,7 @@ function validComparison(
     [snapshot.stock, snapshot.index].some(
       (c) =>
         completedCandles([c], new Date(captured)).length !== 1 ||
-        !sameDay(c.time, new Date(captured))
+        !sameDay(c.time, new Date(captured)),
     ) ||
     !Number.isFinite(bar) ||
     snapshot.stock.time !== snapshot.index.time ||
@@ -209,7 +220,7 @@ function validComparison(
     Date.parse(snapshot.exchangeTime) > captured + 5000
   )
     throw new Error(
-      'Snapshot candles or exchange timestamp are not current and aligned.'
+      "Snapshot candles or exchange timestamp are not current and aligned.",
     );
   return comparisonIssues(snapshot, broker);
 }
@@ -217,7 +228,7 @@ export function saveScannerComparison(
   book: ScannerBook,
   snapshot: ComparisonSnapshot,
   broker: BrokerObservation,
-  now = new Date()
+  now = new Date(),
 ): ScannerBook {
   const issues = validComparison(snapshot, broker, now);
   return {
@@ -239,14 +250,14 @@ export function saveScannerComparison(
 export function latestScannerComparison(
   book: ScannerBook,
   symbol: string,
-  now = new Date()
+  now = new Date(),
 ) {
   return book.comparisons
     .filter(
       (c) =>
         c.snapshot.symbol === symbol &&
         sameDay(c.at, now) &&
-        Date.parse(c.at) <= now.getTime()
+        Date.parse(c.at) <= now.getTime(),
     )
     .at(-1);
 }
@@ -255,7 +266,7 @@ export function scannerFeeKey(
   setupId: string,
   plan: ScanPlan,
   config: ScanConfig,
-  chargeSchedule: string = CHARGE_SCHEDULE.id
+  chargeSchedule: string = CHARGE_SCHEDULE.id,
 ) {
   return JSON.stringify([
     symbol,
@@ -274,19 +285,19 @@ export function scannerFeeKey(
 }
 export function saveScannerFees(
   book: ScannerBook,
-  check: Omit<ScannerFeeCheck, 'id' | 'at'>,
-  now = new Date()
+  check: Omit<ScannerFeeCheck, "id" | "at">,
+  now = new Date(),
 ): ScannerBook {
   if (
     !isFreshSignalWindowOpenIST(now) ||
     !symbolOK(check.symbol) ||
     !textOK(check.key) ||
     !textOK(check.reference) ||
-    !['BROKER_CALCULATOR', 'ACCOUNT_TARIFF'].includes(check.source) ||
+    !["BROKER_CALCULATOR", "ACCOUNT_TARIFF"].includes(check.source) ||
     ![check.atStop, check.atTarget].every((n) => Number.isFinite(n) && n >= 0)
   )
     throw new Error(
-      'Enter both broker fee totals and their source/reference during the entry window.'
+      "Enter both broker fee totals and their source/reference during the entry window.",
     );
   return {
     ...book,
@@ -308,11 +319,12 @@ export function previewScannerEntry(
   study: PaperBook,
   fixedSymbols: string[],
   context: ScannerContext,
-  now = new Date()
+  now = new Date(),
+  swing: AccountPosition[] = [],
 ) {
   const { universe, data, symbol } = context;
   validateScanConfig3R(context.config);
-  const account = sharedAccount(book, study, now);
+  const account = sharedAccount(book, study, now, swing);
   const config = {
     ...context.config,
     riskBudget: Math.min(context.config.riskBudget, account.riskBudget),
@@ -321,15 +333,15 @@ export function previewScannerEntry(
   const reasons = [...account.reasons.map((r) => `Across both journals: ${r}`)];
   if (account.tradesToday >= 1)
     reasons.push(
-      'Scanner 3R allows one entry per day across journals. A paper entry is already recorded today.'
+      "Scanner 3R allows one entry per day across journals. A paper entry is already recorded today.",
     );
   if (fixedSymbols.includes(symbol))
     reasons.push(
-      'This is a study share. Record it only in Practice after its own checks.'
+      "This is a study share. Record it only in Practice after its own checks.",
     );
   if (!fixedSymbols.length)
     reasons.push(
-      'Choose the three study shares in Practice before scanner entries.'
+      "Choose the three study shares in Practice before scanner entries.",
     );
   if (
     universe.asOf !== istDateKey(now) ||
@@ -338,7 +350,7 @@ export function previewScannerEntry(
     universe.members.length !== 50 ||
     !universe.members.some((m) => m.symbol === symbol)
   )
-    reasons.push('Current official Nifty 50 membership is not verified.');
+    reasons.push("Current official Nifty 50 membership is not verified.");
   const result =
     config.riskBudget > 0 && config.cash > 0
       ? screenScanner3R(
@@ -348,36 +360,38 @@ export function previewScannerEntry(
           data.candles.NIFTY || [],
           config,
           now,
-          [...(data.errors[symbol] || []), ...(data.errors.NIFTY || [])]
+          [...(data.errors[symbol] || []), ...(data.errors.NIFTY || [])],
         )
       : undefined;
-  if (result?.status !== 'SHORTLIST')
+  if (result?.status !== "SHORTLIST")
     reasons.push(
-      ...(result?.reasons || ['No remaining shared risk/cash budget.'])
+      ...(result?.reasons || ["No remaining shared risk/cash budget."]),
     );
   if (
     book.positions.some((p) => p.setup.id === result?.setup?.id) ||
     study.positions.some((p) => p.setup.id === result?.setup?.id)
   )
-    reasons.push('This setup has already been entered.');
+    reasons.push("This setup has already been entered.");
   const comparison = latestScannerComparison(book, symbol, now);
   if (!comparison?.passed)
     reasons.push(
-      'Save a matching broker candle/price comparison for this share today.'
+      "Save a matching broker candle/price comparison for this share today.",
     );
   const key =
     result?.plan && result.setup
       ? scannerFeeKey(symbol, result.setup.id, result.plan, config)
-      : '';
+      : "";
   const fees = book.feeChecks
     .filter(
       (f) =>
-        f.key === key && sameDay(f.at, now) && Date.parse(f.at) <= now.getTime()
+        f.key === key &&
+        sameDay(f.at, now) &&
+        Date.parse(f.at) <= now.getTime(),
     )
     .at(-1);
   if (!fees)
     reasons.push(
-      'Verify and save fees for this exact entry, quantity and cost scenario.'
+      "Verify and save fees for this exact entry, quantity and cost scenario.",
     );
   else if (
     result?.plan &&
@@ -385,7 +399,7 @@ export function previewScannerEntry(
       result.plan.planningCharges + 1e-8
   )
     reasons.push(
-      'Broker fees plus rounding exceed the planning charge reserve. Increase extra charges and recheck.'
+      "Broker fees plus rounding exceed the planning charge reserve. Increase extra charges and recheck.",
     );
   return {
     result,
@@ -405,18 +419,26 @@ export function openScannerPosition(
   context: ScannerContext,
   notes: string,
   reviewed: boolean,
-  now = new Date()
+  now = new Date(),
+  swing: AccountPosition[] = [],
 ): ScannerBook {
-  const check = previewScannerEntry(book, study, fixedSymbols, context, now);
-  if (!check.allowed) throw new Error(check.reasons.join(' '));
+  const check = previewScannerEntry(
+    book,
+    study,
+    fixedSymbols,
+    context,
+    now,
+    swing,
+  );
+  if (!check.allowed) throw new Error(check.reasons.join(" "));
   if (!reviewed || !textOK(notes))
     throw new Error(
-      'Review events, supervision and charges; enter your notes before recording.'
+      "Review events, supervision and charges; enter your notes before recording.",
     );
   const { setup, plan } = check.result!;
   const position: ScannerPosition = {
     id: setup!.id,
-    mode: 'PAPER',
+    mode: "PAPER",
     origin: SCANNER_BOOK_KIND,
     setup: { ...setup! },
     entry: plan!.entry,
@@ -450,12 +472,12 @@ export function closeScannerPosition(
   reason: ExitReason,
   exitedAt: string,
   notes: string,
-  now = new Date()
+  now = new Date(),
 ): ScannerBook {
   if (!textOK(notes))
-    throw new Error('Record the observed exit source and any data gaps.');
+    throw new Error("Record the observed exit source and any data gaps.");
   const p = book.positions.find((p) => p.id === id);
-  if (!p) throw new Error('Scanner position not found.');
+  if (!p) throw new Error("Scanner position not found.");
   const costFloor =
     estimateCashCharges(p.entry, exit, p.quantity).total +
     (p.setup.version === SCANNER_3R_VERSION
@@ -463,7 +485,7 @@ export function closeScannerPosition(
       : 0);
   if (charges + 1e-8 < costFloor)
     throw new Error(
-      'Exit fees are below the published estimate and required rounding/extra charges. Include the full round-trip costs.'
+      "Exit fees are below the published estimate and required rounding/extra charges. Include the full round-trip costs.",
     );
   const closed = closePaperPosition(
     asPaperBook(book.positions),
@@ -472,13 +494,13 @@ export function closeScannerPosition(
     charges,
     reason,
     exitedAt,
-    now
+    now,
   );
   return {
     ...book,
     version: 2,
     positions: closed.positions.map((p) =>
-      p.id === id ? { ...p, exitNotes: notes.trim() } : p
+      p.id === id ? { ...p, exitNotes: notes.trim() } : p,
     ) as ScannerPosition[],
   };
 }
@@ -486,11 +508,11 @@ export function addScannerObservation(
   book: ScannerBook,
   symbol: string,
   reason: string,
-  now = new Date()
+  now = new Date(),
 ): ScannerBook {
-  if ((!symbolOK(symbol) && symbol !== 'SESSION') || !textOK(reason))
+  if ((!symbolOK(symbol) && symbol !== "SESSION") || !textOK(reason))
     throw new Error(
-      'Enter a session note or a reason for skipping this share.'
+      "Enter a session note or a reason for skipping this share.",
     );
   return {
     ...book,
@@ -511,20 +533,20 @@ export function addScannerObservation(
 // Independent, versioned schema: a Practice or legacy backup is never accepted here.
 export function parseScannerBook(
   raw: string | null,
-  now = new Date()
+  now = new Date(),
 ): ScannerBook {
   if (raw === null) return emptyScannerBook();
   const b = JSON.parse(raw) as ScannerBook;
   const invalid = () => {
     throw new Error(
-      'Scanner journal is invalid. Export its raw backup; existing data was not overwritten.'
+      "Scanner journal is invalid. Export its raw backup; existing data was not overwritten.",
     );
   };
   if (
     ![1, 2].includes(b?.version) ||
     b.kind !== SCANNER_BOOK_KIND ||
     ![b.positions, b.comparisons, b.feeChecks, b.observations].every(
-      (a) => Array.isArray(a) && a.length <= 10000
+      (a) => Array.isArray(a) && a.length <= 10000,
     )
   )
     invalid();
@@ -556,7 +578,7 @@ export function parseScannerBook(
   for (const o of b.observations)
     if (
       !past(o.at, now) ||
-      (!symbolOK(o.symbol) && o.symbol !== 'SESSION') ||
+      (!symbolOK(o.symbol) && o.symbol !== "SESSION") ||
       (o.strategyVersion !== undefined &&
         ![STRATEGY_VERSION, SCANNER_3R_VERSION].includes(o.strategyVersion)) ||
       (o.strategyVersion === SCANNER_3R_VERSION && b.version !== 2) ||
@@ -568,15 +590,15 @@ export function parseScannerBook(
       !p?.setup ||
       !p.proof ||
       (p.proof.chargeSchedule !== undefined &&
-        typeof p.proof.chargeSchedule !== 'string') ||
+        typeof p.proof.chargeSchedule !== "string") ||
       p.origin !== SCANNER_BOOK_KIND ||
-      p.mode !== 'PAPER' ||
+      p.mode !== "PAPER" ||
       p.id !== p.setup.id ||
       !symbolOK(p.setup.symbol) ||
       ![STRATEGY_VERSION, SCANNER_3R_VERSION].includes(p.setup.version) ||
       (p.setup.version === SCANNER_3R_VERSION &&
         (b.version !== 2 || p.proof.chargeSchedule !== CHARGE_SCHEDULE.id)) ||
-      p.setup.side !== 'BUY' ||
+      p.setup.side !== "BUY" ||
       !past(p.enteredAt, now) ||
       !textOK(p.notes) ||
       Date.parse(p.setup.createdAt) !== Date.parse(p.setup.barTime) + BAR_MS ||
@@ -602,7 +624,7 @@ export function parseScannerBook(
       p.proof.quote,
       p.proof.config,
       entered,
-      p.proof.chargeSchedule ?? LEGACY_CHARGE_SCHEDULE_ID
+      p.proof.chargeSchedule ?? LEGACY_CHARGE_SCHEDULE_ID,
     );
     const plan = sized.plan;
     if (
@@ -635,7 +657,7 @@ export function parseScannerBook(
           p.setup.id,
           plan!,
           p.proof.config,
-          p.proof.chargeSchedule ?? LEGACY_CHARGE_SCHEDULE_ID
+          p.proof.chargeSchedule ?? LEGACY_CHARGE_SCHEDULE_ID,
         ) ||
       Math.max(fees.atStop, fees.atTarget) + p.proof.config.roundingReserve >
         plan!.planningCharges + 1e-8
@@ -657,17 +679,17 @@ export function parseScannerBook(
         p.exitReason!,
         p.exitedAt,
         p.exitNotes!,
-        now
+        now,
       );
     } else if (
       [p.exit, p.exitReason, p.charges, p.exitNotes].some(
-        (v) => v !== undefined
+        (v) => v !== undefined,
       )
     )
       invalid();
   }
   const sorted = [...b.positions].sort(
-    (a, c) => Date.parse(a.enteredAt) - Date.parse(c.enteredAt)
+    (a, c) => Date.parse(a.enteredAt) - Date.parse(c.enteredAt),
   );
   for (let i = 1; i < sorted.length; i++)
     if (
@@ -676,11 +698,11 @@ export function parseScannerBook(
     )
       invalid();
   for (const p of b.positions.filter(
-    (p) => p.setup.version === SCANNER_3R_VERSION
+    (p) => p.setup.version === SCANNER_3R_VERSION,
   ))
     if (
       b.positions.filter((other) =>
-        sameDay(other.enteredAt, new Date(p.enteredAt))
+        sameDay(other.enteredAt, new Date(p.enteredAt)),
       ).length > 1
     )
       invalid();
@@ -690,17 +712,17 @@ export function mergeScannerBackup(
   current: ScannerBook,
   incoming: ScannerBook,
   study: PaperBook,
-  now = new Date()
+  now = new Date(),
 ) {
   const merged = { ...current, version: 2 as const };
   for (const key of [
-    'positions',
-    'comparisons',
-    'feeChecks',
-    'observations',
+    "positions",
+    "comparisons",
+    "feeChecks",
+    "observations",
   ] as const) {
     const records = new Map<string, any>(
-      (current[key] as { id: string }[]).map((x) => [x.id, x])
+      (current[key] as { id: string }[]).map((x) => [x.id, x]),
     );
     for (const value of incoming[key]) {
       if (
@@ -708,13 +730,13 @@ export function mergeScannerBackup(
         JSON.stringify(records.get(value.id)) !== JSON.stringify(value)
       )
         throw new Error(
-          'Backup conflicts with an existing scanner record. No data was changed.'
+          "Backup conflicts with an existing scanner record. No data was changed.",
         );
       records.set(value.id, value);
     }
     (merged[key] as any[]) = [...records.values()].sort(
       (a, b) =>
-        Date.parse(a.at || a.enteredAt) - Date.parse(b.at || b.enteredAt)
+        Date.parse(a.at || a.enteredAt) - Date.parse(b.at || b.enteredAt),
     );
   }
   const checked = parseScannerBook(JSON.stringify(merged), now);
@@ -723,7 +745,7 @@ export function mergeScannerBackup(
 }
 export function assertNoSharedOverlap(scanner: ScannerBook, study: PaperBook) {
   const intervals = [...study.positions, ...scanner.positions].sort(
-    (a, b) => Date.parse(a.enteredAt) - Date.parse(b.enteredAt)
+    (a, b) => Date.parse(a.enteredAt) - Date.parse(b.enteredAt),
   );
   for (let i = 1; i < intervals.length; i++)
     if (
@@ -732,48 +754,48 @@ export function assertNoSharedOverlap(scanner: ScannerBook, study: PaperBook) {
         Date.parse(intervals[i - 1].exitedAt!)
     )
       throw new Error(
-        'Backup overlaps a study/scanner position. Resolve the source records before restoring.'
+        "Backup overlaps a study/scanner position. Resolve the source records before restoring.",
       );
   for (const p of scanner.positions.filter(
-    (p) => p.setup.version === SCANNER_3R_VERSION
+    (p) => p.setup.version === SCANNER_3R_VERSION,
   ))
     if (
       intervals.filter((other) =>
-        sameDay(other.enteredAt, new Date(p.enteredAt))
+        sameDay(other.enteredAt, new Date(p.enteredAt)),
       ).length > 1
     )
       throw new Error(
-        'Backup exceeds the scanner 3R single-entry day across journals. Existing records were not changed.'
+        "Backup exceeds the scanner 3R single-entry day across journals. Existing records were not changed.",
       );
 }
 export function scannerCSV(
   book: ScannerBook,
-  version: CashStrategyVersion = SCANNER_3R_VERSION
+  version: CashStrategyVersion = SCANNER_3R_VERSION,
 ) {
   const cell = (v: unknown) =>
     '"' +
-    String(v ?? '')
+    String(v ?? "")
       .replace(/^[=+@\-\t\r]/, "'$&")
       .replace(/"/g, '""') +
     '"';
   const rows: unknown[][] = [
     [
-      'origin',
-      'symbol',
-      'entry_time',
-      'entry',
-      'quantity',
-      'stop',
-      'target',
-      'planned_risk',
-      'exit_time',
-      'exit',
-      'exit_reason',
-      'estimated_round_trip_charges',
-      'net_paper_pl',
-      'notes',
-      'exit_notes',
-      'strategy_version',
+      "origin",
+      "symbol",
+      "entry_time",
+      "entry",
+      "quantity",
+      "stop",
+      "target",
+      "planned_risk",
+      "exit_time",
+      "exit",
+      "exit_reason",
+      "estimated_round_trip_charges",
+      "net_paper_pl",
+      "notes",
+      "exit_notes",
+      "strategy_version",
     ],
   ];
   for (const p of scannerVersionBook(book, version).positions)
@@ -793,11 +815,11 @@ export function scannerCSV(
       p.exitedAt
         ? Math.round(((p.exit! - p.entry) * p.quantity - p.charges!) * 100) /
           100
-        : '',
+        : "",
       p.notes,
       p.exitNotes,
       p.setup.version,
     ]);
-  return rows.map((r) => r.map(cell).join(',')).join('\r\n');
+  return rows.map((r) => r.map(cell).join(",")).join("\r\n");
 }
 export { captureComparison, quoteProblem };

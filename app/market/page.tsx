@@ -1,43 +1,44 @@
-'use client';
-import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+"use client";
+import Link from "next/link";
+import ScanModeSwitch from "@/components/ScanModeSwitch";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getIndianMarketStatus,
   isFreshSignalWindowOpenIST,
   istDateKey,
-} from '@/lib/marketHours';
-import { type ScanConfig, type ScanResult } from '@/lib/niftyScanner';
+} from "@/lib/marketHours";
+import { type ScanConfig, type ScanResult } from "@/lib/niftyScanner";
 import {
   DEFAULT_SCAN_CONFIG_3R as DEFAULT_SCAN_CONFIG,
   SCANNER_3R_SCREEN_VERSION as SCANNER_VERSION,
   screenScanner3R as screenCandidate,
   validateScanConfig3R as validateScanConfig,
-} from '@/lib/scanner3R';
+} from "@/lib/scanner3R";
 import {
   fetchScannerData,
   loadScannerUniverse,
   type ScanProgress,
   type ScannerData,
-} from '@/lib/scannerFeed';
-import ScannerJournal from '@/components/ScannerJournal';
-import ScannerResults from '@/components/ScannerResults';
+} from "@/lib/scannerFeed";
+import ScannerJournal from "@/components/ScannerJournal";
+import ScannerResults from "@/components/ScannerResults";
 import {
   SCANNER_REPORT_KEY,
   parseScanReport,
   type ScanReport,
   type ScanReportRow,
-} from '@/lib/scannerReport';
-import ScannerMondayChecklist from '@/components/ScannerMondayChecklist';
-import AngelBudgetPanel from '@/components/AngelBudgetPanel';
-import UpstoxComparisonPanel from '@/components/UpstoxComparisonPanel';
-import type { NiftyUniverse } from '@/lib/nifty50';
-import { CHARGE_SCHEDULE } from '@/lib/brokerCharges';
-import { displayTime } from '@/components/DataStatusPanel';
-import { runScannerFeed } from '@/lib/candleFeedLock';
-const card = 'scanner-card';
+} from "@/lib/scannerReport";
+import ScannerMondayChecklist from "@/components/ScannerMondayChecklist";
+import AngelBudgetPanel from "@/components/AngelBudgetPanel";
+import UpstoxComparisonPanel from "@/components/UpstoxComparisonPanel";
+import type { NiftyUniverse } from "@/lib/nifty50";
+import { CHARGE_SCHEDULE } from "@/lib/brokerCharges";
+import { displayTime } from "@/components/DataStatusPanel";
+import { runScannerFeed } from "@/lib/candleFeedLock";
+const card = "scanner-card";
 const input =
-  'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white';
-const button = 'scanner-primary';
+  "mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white";
+const button = "scanner-primary";
 const money = (n: number) => `₹${n.toFixed(2)}`;
 type Snapshot = {
   universe: NiftyUniverse;
@@ -48,7 +49,7 @@ type Snapshot = {
 function evaluateSnapshot(
   snapshot: Snapshot,
   now: Date,
-  extraErrors: string[] = []
+  extraErrors: string[] = [],
 ) {
   return snapshot.universe.members.map((m) =>
     screenCandidate(
@@ -61,17 +62,17 @@ function evaluateSnapshot(
       [
         ...extraErrors,
         ...(snapshot.universe.asOf !== istDateKey(now)
-          ? ['Universe verification belongs to an earlier day. Run a new scan.']
+          ? ["Universe verification belongs to an earlier day. Run a new scan."]
           : []),
         ...(snapshot.data.errors[m.symbol] || []),
         ...(snapshot.data.errors.NIFTY || []).map((e) => `NIFTY: ${e}`),
-      ]
-    )
+      ],
+    ),
   );
 }
 function reportRows(
   snapshot: Snapshot,
-  results: ScanResult[]
+  results: ScanResult[],
 ): ScanReportRow[] {
   return results.map((result) => {
     const quote = snapshot.data.quotes[result.symbol];
@@ -81,7 +82,7 @@ function reportRows(
         snapshot.universe.members.find((m) => m.symbol === result.symbol)
           ?.name || result.symbol,
       status: result.status,
-      reason: (result.reasons[0] || '').slice(0, 1000),
+      reason: (result.reasons[0] || "").slice(0, 1000),
       price:
         quote && Number.isFinite(quote.price) && quote.price > 0
           ? quote.price
@@ -96,20 +97,20 @@ function reportRows(
 export default function MarketPage() {
   const [values, setValues] = useState(
     Object.fromEntries(
-      Object.entries(DEFAULT_SCAN_CONFIG).map(([k, v]) => [k, String(v)])
-    )
+      Object.entries(DEFAULT_SCAN_CONFIG).map(([k, v]) => [k, String(v)]),
+    ),
   );
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null),
     [busy, setBusy] = useState(false),
     [waitingForFeed, setWaitingForFeed] = useState(false),
-    [error, setError] = useState(''),
+    [error, setError] = useState(""),
     [progress, setProgress] = useState<ScanProgress | null>(null),
     [now, setNow] = useState<Date | null>(null),
     [auto, setAuto] = useState(false),
-    [selected, setSelected] = useState(''),
+    [selected, setSelected] = useState(""),
     [savedReport, setSavedReport] = useState<ScanReport | null>(null),
-    [storageMessage, setStorageMessage] = useState(''),
-    [invalidated, setInvalidated] = useState('');
+    [storageMessage, setStorageMessage] = useState(""),
+    [invalidated, setInvalidated] = useState("");
   const controller = useRef<AbortController | null>(null),
     mounted = useRef(false);
   useEffect(() => {
@@ -119,11 +120,11 @@ export default function MarketPage() {
       setSavedReport(saved);
       if (raw && !saved)
         setStorageMessage(
-          'The saved scan could not be read. Run a new scan; your journals are unchanged.'
+          "The saved scan could not be read. Run a new scan; your journals are unchanged.",
         );
     } catch {
       setStorageMessage(
-        'This browser cannot restore the last scan. New scan results will still appear here.'
+        "This browser cannot restore the last scan. New scan results will still appear here.",
       );
     }
   }, []);
@@ -133,29 +134,29 @@ export default function MarketPage() {
       let target = document.getElementById(window.location.hash.slice(1));
       const destination = target;
       while (target) {
-        if (target.tagName === 'DETAILS')
+        if (target.tagName === "DETAILS")
           (target as HTMLDetailsElement).open = true;
         target = target.parentElement;
       }
-      destination?.scrollIntoView?.({ block: 'start' });
+      destination?.scrollIntoView?.({ block: "start" });
     };
     reveal();
-    window.addEventListener('hashchange', reveal);
-    return () => window.removeEventListener('hashchange', reveal);
+    window.addEventListener("hashchange", reveal);
+    return () => window.removeEventListener("hashchange", reveal);
   }, []);
   const config = useMemo(() => {
     try {
       if (Object.values(values).some((v) => !v.trim()))
-        throw new Error('Complete every budget and cost field.');
+        throw new Error("Complete every budget and cost field.");
       const parsed = Object.fromEntries(
-        Object.entries(values).map(([k, v]) => [k, Number(v)])
+        Object.entries(values).map(([k, v]) => [k, Number(v)]),
       ) as ScanConfig;
       validateScanConfig(parsed);
-      return { value: parsed, error: '' };
+      return { value: parsed, error: "" };
     } catch (e) {
       return {
         value: undefined,
-        error: e instanceof Error ? e.message : 'Invalid settings.',
+        error: e instanceof Error ? e.message : "Invalid settings.",
       };
     }
   }, [values]);
@@ -166,12 +167,12 @@ export default function MarketPage() {
     const hide = () => {
       if (document.hidden) controller.current?.abort();
     };
-    document.addEventListener('visibilitychange', hide);
+    document.addEventListener("visibilitychange", hide);
     return () => {
       mounted.current = false;
       controller.current?.abort();
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', hide);
+      document.removeEventListener("visibilitychange", hide);
     };
   }, []);
   const run = useCallback(
@@ -180,7 +181,7 @@ export default function MarketPage() {
       const abort = new AbortController();
       controller.current = abort;
       setBusy(true);
-      setError('');
+      setError("");
       setProgress(null);
       const previous = snapshot,
         startedAt = new Date().toISOString();
@@ -189,7 +190,7 @@ export default function MarketPage() {
         const universe = await loadScannerUniverse(abort.signal);
         if (symbol && !universe.members.some((m) => m.symbol === symbol))
           throw new Error(
-            'This symbol is no longer in the verified Nifty 50 list. Run a full scan.'
+            "This symbol is no longer in the verified Nifty 50 list. Run a full scan.",
           );
         const symbols = symbol
           ? [symbol]
@@ -236,7 +237,7 @@ export default function MarketPage() {
           const evaluatedAt = new Date();
           setSnapshot(next);
           setNow(evaluatedAt);
-          setInvalidated('');
+          setInvalidated("");
           const report: ScanReport = {
             version: 1,
             completedAt: data.completedAt,
@@ -245,28 +246,28 @@ export default function MarketPage() {
           setSavedReport(report);
           try {
             localStorage.setItem(SCANNER_REPORT_KEY, JSON.stringify(report));
-            setStorageMessage('');
+            setStorageMessage("");
           } catch {
             setStorageMessage(
-              'Results are visible, but this browser could not save them. Export the scan before leaving this page.'
+              "Results are visible, but this browser could not save them. Export the scan before leaving this page.",
             );
           }
         }
       } catch (e) {
         if (mounted.current) {
           const message = abort.signal.aborted
-            ? 'Scan cancelled or paused when the tab was hidden. Run again when ready.'
+            ? "Scan cancelled or paused when the tab was hidden. Run again when ready."
             : e instanceof Error
               ? e.message
-              : 'Scan failed.';
+              : "Scan failed.";
           setError(
             symbol
               ? `${symbol} recheck failed. ${message} Previous results remain for reference; recheck again before entry.`
-              : message
+              : message,
           );
           if (!symbol && previous)
             setInvalidated(
-              'Latest full scan did not complete. Previous results are for reference only; run a new scan.'
+              "Latest full scan did not complete. Previous results are for reference only; run a new scan.",
             );
           if (symbol && previous) {
             // Keep context for retry, but invalidate the failed share AND the unverified index.
@@ -282,7 +283,7 @@ export default function MarketPage() {
                   ...previous.data.errors,
                   [symbol]: [message],
                   NIFTY: [
-                    'Latest recheck failed; index confirmation must be refreshed.',
+                    "Latest recheck failed; index confirmation must be refreshed.",
                   ],
                 },
               },
@@ -298,7 +299,7 @@ export default function MarketPage() {
         }
       }
     },
-    [config, snapshot]
+    [config, snapshot],
   );
   useEffect(() => {
     if (!auto) return;
@@ -311,32 +312,32 @@ export default function MarketPage() {
     if (!snapshot || !now) return [];
     return evaluateSnapshot(snapshot, now, [
       ...(busy
-        ? ['Recheck in progress. Previous results are for reference only.']
+        ? ["Recheck in progress. Previous results are for reference only."]
         : []),
       ...(invalidated ? [invalidated] : []),
     ]);
   }, [snapshot, now, busy, invalidated]);
   const rows = useMemo(
     () => (snapshot ? reportRows(snapshot, results) : savedReport?.rows || []),
-    [snapshot, results, savedReport]
+    [snapshot, results, savedReport],
   );
   function exportScan() {
     if (!snapshot) return;
     const text = JSON.stringify(
       {
         version: SCANNER_VERSION,
-        purpose: 'exploratory-screen-only',
+        purpose: "exploratory-screen-only",
         ...snapshot,
         results,
         evaluatedAt: now?.toISOString(),
       },
       null,
-      2
+      2,
     );
     const url = URL.createObjectURL(
-      new Blob([text], { type: 'application/json' })
+      new Blob([text], { type: "application/json" }),
     );
-    const a = document.createElement('a');
+    const a = document.createElement("a");
     a.href = url;
     a.download = `nifty50-scan-${istDateKey()}.json`;
     a.click();
@@ -346,12 +347,12 @@ export default function MarketPage() {
     return (
       <>
         <p className="mt-2 text-xs text-slate-400">
-          Exchange {displayTime(r.exchangeTime)} · candle start{' '}
+          Exchange {displayTime(r.exchangeTime)} · candle start{" "}
           {displayTime(r.candleTime)}
         </p>
         {r.setup && (
           <p className="mt-2 text-sm">
-            Trigger {money(r.setup.entry)} · stop {money(r.setup.stop)} · target{' '}
+            Trigger {money(r.setup.entry)} · stop {money(r.setup.stop)} · target{" "}
             {money(r.setup.target)}
           </p>
         )}
@@ -378,8 +379,8 @@ export default function MarketPage() {
             <p>Fees at stop {money(r.plan.atStop.total)}</p>
             <p>Fees at target {money(r.plan.atTarget.total)}</p>
             <p className="col-span-2">
-              Planning fees + rounding / extra charges{' '}
-              {money(r.plan.planningCharges)}; slippage{' '}
+              Planning fees + rounding / extra charges{" "}
+              {money(r.plan.planningCharges)}; slippage{" "}
               {money(snapshot?.config.slippage || 0)} separately included.
             </p>
           </div>
@@ -389,7 +390,7 @@ export default function MarketPage() {
             {reason}
           </p>
         ))}
-        {r.status === 'SHORTLIST' && (
+        {r.status === "SHORTLIST" && (
           <p className="mt-3 text-xs text-amber-200">
             Broker price/candle comparison, exact account charges and event
             review still required. This is an estimated screen result, not a
@@ -415,6 +416,7 @@ export default function MarketPage() {
   }
   return (
     <div className="space-y-5 pb-12">
+      <ScanModeSwitch mode="intraday" />
       <header className="scanner-hero">
         <p className="text-xs font-semibold text-teal-200">
           Paper trading only
@@ -453,8 +455,8 @@ export default function MarketPage() {
         )}
         <p className="mt-1 text-xs text-teal-200">
           {now
-            ? getIndianMarketStatus(now).replaceAll('_', ' ')
-            : 'Checking session…'}{' '}
+            ? getIndianMarketStatus(now).replaceAll("_", " ")
+            : "Checking session…"}{" "}
           · shortlist window 09:45–11:15 IST
         </p>
         <p className="mt-2 text-sm text-slate-300">
@@ -478,10 +480,10 @@ export default function MarketPage() {
             onClick={() => void run()}
           >
             {busy
-              ? 'Scanning…'
+              ? "Scanning…"
               : now && isFreshSignalWindowOpenIST(now)
-                ? 'Scan Nifty 50'
-                : 'Check Nifty 50 feeds'}
+                ? "Scan Nifty 50"
+                : "Check Nifty 50 feeds"}
           </button>
           <a
             href="#scanner-results"
@@ -506,7 +508,7 @@ export default function MarketPage() {
         )}
         {progress && (
           <p role="status" className="mt-3 text-sm">
-            {progress.stage === 'CANDLES' ? 'Candle history' : 'Fresh quotes'}:{' '}
+            {progress.stage === "CANDLES" ? "Candle history" : "Fresh quotes"}:{" "}
             {progress.done} / {progress.total}
           </p>
         )}
@@ -517,7 +519,7 @@ export default function MarketPage() {
         )}
         <details className="mt-4 border-t border-slate-800 pt-3">
           <summary className="cursor-pointer text-xs text-slate-400">
-            More scan options{auto ? ' · auto-repeat on' : ''}
+            More scan options{auto ? " · auto-repeat on" : ""}
           </summary>
           <div className="mt-3 space-y-3">
             <button
@@ -542,8 +544,8 @@ export default function MarketPage() {
             </label>
             {snapshot && (
               <p className="mt-3 text-xs text-slate-400">
-                50 official constituents verified{' '}
-                {displayTime(snapshot.universe.checkedAt)} ·{' '}
+                50 official constituents verified{" "}
+                {displayTime(snapshot.universe.checkedAt)} ·{" "}
                 <a
                   className="underline"
                   href={snapshot.universe.source}
@@ -552,11 +554,11 @@ export default function MarketPage() {
                 >
                   source CSV
                 </a>
-                . Last fetch completed {displayTime(snapshot.data.completedAt)}.{' '}
+                . Last fetch completed {displayTime(snapshot.data.completedAt)}.{" "}
                 Rechecks refresh one stock and NIFTY only; other rows keep their
                 original timestamps.
               </p>
-            )}{' '}
+            )}{" "}
           </div>
         </details>
       </section>
@@ -581,7 +583,7 @@ export default function MarketPage() {
       )}
       <details id="scanner-budget" className={card}>
         <summary className="text-sm font-semibold">
-          Budget and cost assumptions{' '}
+          Budget and cost assumptions{" "}
           <span className="mt-1 block font-normal text-slate-400">
             ₹{values.riskBudget} total risk · ₹{values.cash} available cash ·
             review or adjust
@@ -592,17 +594,17 @@ export default function MarketPage() {
             <label className="text-xs" key={key}>
               {
                 {
-                  riskBudget: 'Total risk budget (₹, max 50)',
-                  cash: 'Available cash (₹, max 9500)',
-                  slippage: 'Execution reserve floor (₹, min 5)',
-                  roundingReserve: 'Tax-rounding reserve (₹, min 1)',
-                  extraCharges: 'Extra round-trip charges (₹)',
+                  riskBudget: "Total risk budget (₹, max 50)",
+                  cash: "Available cash (₹, max 9500)",
+                  slippage: "Execution reserve floor (₹, min 5)",
+                  roundingReserve: "Tax-rounding reserve (₹, min 1)",
+                  extraCharges: "Extra round-trip charges (₹)",
                 }[key]
               }
               <input
                 className={input}
                 type="number"
-                min={key === 'slippage' ? 5 : key === 'roundingReserve' ? 1 : 0}
+                min={key === "slippage" ? 5 : key === "roundingReserve" ? 1 : 0}
                 step="0.01"
                 disabled={busy}
                 value={values[key]}
@@ -620,7 +622,7 @@ export default function MarketPage() {
           </p>
         )}
         <p className="mt-3 text-xs text-slate-400">
-          One buy and one sell order, no leverage. Standard{' '}
+          One buy and one sell order, no leverage. Standard{" "}
           <a
             href={CHARGE_SCHEDULE.source}
             target="_blank"
@@ -628,7 +630,7 @@ export default function MarketPage() {
             className="text-teal-300 underline"
           >
             Angel One published charges
-          </a>{' '}
+          </a>{" "}
           checked {CHARGE_SCHEDULE.reviewedAt}; your account costs remain
           unverified. Keep realistic reserves. A valid result may contain zero
           candidates.
@@ -683,7 +685,7 @@ export default function MarketPage() {
             <p className="mt-2 text-sm text-slate-400">
               Scanner trades use their own paper journal below and never add to
               the study’s 100-trade / 50-session results. Continue the fixed
-              study in{' '}
+              study in{" "}
               <Link href="/signals" className="text-teal-300 underline">
                 Practice
               </Link>

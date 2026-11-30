@@ -1,16 +1,16 @@
-import type { PriceData } from '@/contexts/AppContext';
-import { INSTRUMENTS } from './instruments';
-import { istDateKey, isFreshSignalWindowOpenIST } from './marketHours';
-import { BAR_MS, quoteProblem } from './marketDataQuality';
-import { calculatePositionSizing } from './positionSizing';
-import { PaperSetup, STRATEGY_VERSION } from './paperStrategy';
-import { estimateCashCharges } from './brokerCharges';
+import type { PriceData } from "@/contexts/AppContext";
+import { INSTRUMENTS } from "./instruments";
+import { istDateKey, isFreshSignalWindowOpenIST } from "./marketHours";
+import { BAR_MS, quoteProblem } from "./marketDataQuality";
+import { calculatePositionSizing } from "./positionSizing";
+import { PaperSetup, STRATEGY_VERSION } from "./paperStrategy";
+import { estimateCashCharges } from "./brokerCharges";
 import {
   validateResearchEvidence,
   type ResearchEvidence,
-} from './researchEvidence';
+} from "./researchEvidence";
 
-export const PAPER_BOOK_KEY = 'paper_trading_book_v1';
+export const PAPER_BOOK_KEY = "paper_trading_book_v1";
 export const PAPER_RULES = Object.freeze({
   capital: 10000,
   maxRisk: 50,
@@ -22,10 +22,10 @@ export const PAPER_RULES = Object.freeze({
   maxTrades: 2,
   minNetRR: 1.2,
 });
-export type ExitReason = 'TARGET' | 'STOP' | 'TIME' | 'MANUAL';
+export type ExitReason = "TARGET" | "STOP" | "TIME" | "MANUAL";
 export type PaperPosition = {
   id: string;
-  mode: 'PAPER';
+  mode: "PAPER";
   setup: PaperSetup;
   entry: number;
   quantity: number;
@@ -58,15 +58,27 @@ export const emptyPaperBook = (): PaperBook => ({
   observations: [],
 });
 const money = (n: number) => Math.round(n * 100) / 100;
-export const isClosed = (p: PaperPosition) => p.exitedAt !== undefined;
-export const positionPL = (p: PaperPosition) =>
+export type AccountPosition = Pick<
+  PaperPosition,
+  | "id"
+  | "entry"
+  | "quantity"
+  | "enteredAt"
+  | "plannedRisk"
+  | "exit"
+  | "exitedAt"
+  | "charges"
+>;
+export const isClosed = (p: Pick<AccountPosition, "exitedAt">) =>
+  p.exitedAt !== undefined;
+export const positionPL = (p: AccountPosition) =>
   isClosed(p) ? money((p.exit! - p.entry) * p.quantity - p.charges!) : 0;
 function validSetup(setup: PaperSetup | undefined): boolean {
   if (
     !setup ||
-    typeof setup.id !== 'string' ||
+    typeof setup.id !== "string" ||
     !setup.id ||
-    typeof setup.symbol !== 'string'
+    typeof setup.symbol !== "string"
   )
     return false;
   const instrument = INSTRUMENTS[setup.symbol];
@@ -75,9 +87,9 @@ function validSetup(setup: PaperSetup | undefined): boolean {
     expires = Date.parse(setup.expiresAt);
   return (
     !!instrument &&
-    instrument.exchange === 'NSE' &&
-    instrument.category !== 'INDEX' &&
-    setup.side === 'BUY' &&
+    instrument.exchange === "NSE" &&
+    instrument.category !== "INDEX" &&
+    setup.side === "BUY" &&
     setup.version === STRATEGY_VERSION &&
     [
       bar,
@@ -103,7 +115,10 @@ function weekStart(key: string) {
   return date.toISOString().slice(0, 10);
 }
 
-export function paperAccount(book: PaperBook, now = new Date()) {
+export function paperAccount<T extends AccountPosition>(
+  book: { positions: T[] },
+  now = new Date(),
+) {
   const day = istDateKey(now),
     week = weekStart(day),
     month = day.slice(0, 7);
@@ -122,14 +137,14 @@ export function paperAccount(book: PaperBook, now = new Date()) {
     money(
       closed
         .filter((p) => filter(istDateKey(new Date(p.exitedAt!))))
-        .reduce((n, p) => n + positionPL(p), 0)
+        .reduce((n, p) => n + positionPL(p), 0),
     );
   const dailyPL = sum((key) => key === day),
     weeklyPL = sum((key) => key >= week && key <= day),
     monthlyPL = sum((key) => key.startsWith(month));
   const open = book.positions.filter((p) => !isClosed(p));
   const tradesToday = book.positions.filter(
-    (p) => istDateKey(new Date(p.enteredAt)) === day
+    (p) => istDateKey(new Date(p.enteredAt)) === day,
   ).length;
   const drawdown = money(highWater - equity);
   const riskBudget = Math.max(
@@ -140,22 +155,22 @@ export function paperAccount(book: PaperBook, now = new Date()) {
       PAPER_RULES.dailyLoss + dailyPL,
       PAPER_RULES.weeklyLoss + weeklyPL,
       PAPER_RULES.monthlyLoss + monthlyPL,
-      PAPER_RULES.drawdown - drawdown
-    )
+      PAPER_RULES.drawdown - drawdown,
+    ),
   );
   const reasons: string[] = [];
   if (open.length)
-    reasons.push('Close the existing paper position before opening another.');
+    reasons.push("Close the existing paper position before opening another.");
   if (tradesToday >= PAPER_RULES.maxTrades)
-    reasons.push('Two-entry daily limit reached.');
+    reasons.push("Two-entry daily limit reached.");
   if (dailyPL <= -PAPER_RULES.dailyLoss)
-    reasons.push('Daily loss limit reached.');
+    reasons.push("Daily loss limit reached.");
   if (weeklyPL <= -PAPER_RULES.weeklyLoss)
-    reasons.push('Weekly loss limit reached.');
+    reasons.push("Weekly loss limit reached.");
   if (monthlyPL <= -PAPER_RULES.monthlyLoss)
-    reasons.push('Monthly loss limit reached.');
+    reasons.push("Monthly loss limit reached.");
   if (drawdown >= PAPER_RULES.drawdown)
-    reasons.push('Drawdown limit reached. Pause and review.');
+    reasons.push("Drawdown limit reached. Pause and review.");
   return {
     equity,
     highWater,
@@ -178,15 +193,15 @@ export function previewPaperEntry(
   quote: PriceData | undefined,
   charges: number,
   slippage: number,
-  now = new Date()
+  now = new Date(),
 ) {
   const account = paperAccount(book, now),
     reasons = [...account.reasons];
   if (!isFreshSignalWindowOpenIST(now))
-    reasons.push('Outside the verified 09:45–11:15 IST research entry window.');
+    reasons.push("Outside the verified 09:45–11:15 IST research entry window.");
   if (!validSetup(setup))
     reasons.push(
-      'Setup metadata, levels or validity period are invalid. Only supported long cash-equity research setups are allowed.'
+      "Setup metadata, levels or validity period are invalid. Only supported long cash-equity research setups are allowed.",
     );
   if (
     !Number.isFinite(Date.parse(setup.createdAt)) ||
@@ -194,9 +209,9 @@ export function previewPaperEntry(
     now.getTime() >= Date.parse(setup.expiresAt) ||
     istDateKey(new Date(setup.createdAt)) !== istDateKey(now)
   )
-    reasons.push('Setup has expired or its creation time is invalid.');
+    reasons.push("Setup has expired or its creation time is invalid.");
   if (book.positions.some((p) => p.setup.id === setup.id))
-    reasons.push('This setup has already been entered.');
+    reasons.push("This setup has already been entered.");
   const problem = quoteProblem(quote, now);
   if (problem) reasons.push(problem);
   const entry = quote?.ask || 0,
@@ -207,19 +222,19 @@ export function previewPaperEntry(
     quote?.tickSize !== setup.tickSize
   )
     reasons.push(
-      'Instrument metadata is missing or changed. Refresh the setup.'
+      "Instrument metadata is missing or changed. Refresh the setup.",
     );
   if (!(entry > 0 && bid > 0 && entry >= bid))
-    reasons.push('Executable bid/ask unavailable.');
-  if (entry < setup.entry) reasons.push('Entry trigger has not been reached.');
+    reasons.push("Executable bid/ask unavailable.");
+  if (entry < setup.entry) reasons.push("Entry trigger has not been reached.");
   if (entry > setup.entry + distance * 0.1)
-    reasons.push('Price has moved too far beyond the trigger. Do not chase.');
+    reasons.push("Price has moved too far beyond the trigger. Do not chase.");
   if (entry >= setup.target || distance <= 0)
-    reasons.push('Invalid entry, stop or target.');
+    reasons.push("Invalid entry, stop or target.");
   if (entry - bid > distance * 0.1)
-    reasons.push('Bid/ask spread is too wide for the stop.');
+    reasons.push("Bid/ask spread is too wide for the stop.");
   const sizing = calculatePositionSizing({
-    side: 'BUY',
+    side: "BUY",
     entry,
     stopLoss: setup.stop,
     target: setup.target,
@@ -231,26 +246,26 @@ export function previewPaperEntry(
   const q = sizing.suggestedQuantity;
   if (q <= 0)
     reasons.push(
-      'No whole-share quantity fits cash, costs and remaining risk.'
+      "No whole-share quantity fits cash, costs and remaining risk.",
     );
   if (
     q > 0 &&
     [entry, setup.stop, setup.target].every(
-      (n) => Number.isFinite(n) && n > 0
+      (n) => Number.isFinite(n) && n > 0,
     ) &&
     charges + 1e-8 <
       Math.max(
         estimateCashCharges(entry, setup.stop, q).total,
-        estimateCashCharges(entry, setup.target, q).total
+        estimateCashCharges(entry, setup.target, q).total,
       )
   )
     reasons.push(
-      'Charge estimate is below the published round-trip charges at stop/target. Include brokerage, taxes and all levies.'
+      "Charge estimate is below the published round-trip charges at stop/target. Include brokerage, taxes and all levies.",
     );
   if (q > 0 && entry - bid + slippage / q > distance * 0.1)
-    reasons.push('Spread plus slippage exceeds 10% of the stop distance.');
+    reasons.push("Spread plus slippage exceeds 10% of the stop distance.");
   if (!Number.isFinite(quote?.askQuantity) || (quote?.askQuantity || 0) < q)
-    reasons.push('Best ask depth does not cover the proposed paper quantity.');
+    reasons.push("Best ask depth does not cover the proposed paper quantity.");
   // Compare unrounded values: a rounded display of 1.20 must not pass 1.195.
   const actualRR =
     q > 0
@@ -259,7 +274,7 @@ export function previewPaperEntry(
       : 0;
   if (actualRR < PAPER_RULES.minNetRR)
     reasons.push(
-      'Net reward/risk is below 1.2 after estimated costs and slippage.'
+      "Net reward/risk is below 1.2 after estimated costs and slippage.",
     );
   return {
     account,
@@ -277,17 +292,17 @@ export function openPaperPosition(
   charges: number,
   slippage: number,
   notes: string,
-  now = new Date()
+  now = new Date(),
 ): PaperBook {
   const check = previewPaperEntry(book, setup, quote, charges, slippage, now);
-  if (!check.allowed) throw new Error(check.reasons.join(' '));
+  if (!check.allowed) throw new Error(check.reasons.join(" "));
   if (!notes.trim())
     throw new Error(
-      'Record your event-calendar and setup check before paper entry.'
+      "Record your event-calendar and setup check before paper entry.",
     );
   const position: PaperPosition = {
     id: setup.id,
-    mode: 'PAPER',
+    mode: "PAPER",
     setup: { ...setup },
     entry: check.entry,
     quantity: check.sizing.suggestedQuantity,
@@ -307,11 +322,11 @@ export function closePaperPosition(
   charges: number,
   reason: ExitReason,
   exitedAt: string,
-  now = new Date()
+  now = new Date(),
 ): PaperBook {
   const position = book.positions.find((p) => p.id === id);
   if (!position || isClosed(position))
-    throw new Error('Position does not exist or is already closed.');
+    throw new Error("Position does not exist or is already closed.");
   if (
     !Number.isFinite(exit) ||
     exit <= 0 ||
@@ -319,30 +334,30 @@ export function closePaperPosition(
     charges < 0
   )
     throw new Error(
-      'Enter a positive exit price and non-negative total charges.'
+      "Enter a positive exit price and non-negative total charges.",
     );
-  if (!['TARGET', 'STOP', 'TIME', 'MANUAL'].includes(reason))
-    throw new Error('Invalid exit reason.');
+  if (!["TARGET", "STOP", "TIME", "MANUAL"].includes(reason))
+    throw new Error("Invalid exit reason.");
   const timestamp = Date.parse(exitedAt);
   if (
     !Number.isFinite(timestamp) ||
     timestamp < Date.parse(position.enteredAt) ||
     timestamp > now.getTime()
   )
-    throw new Error('Exit time must be between entry and now.');
-  if (reason === 'TARGET' && exit < position.setup.target)
+    throw new Error("Exit time must be between entry and now.");
+  if (reason === "TARGET" && exit < position.setup.target)
     throw new Error(
-      'This price did not reach the target. Use the actual exit reason.'
+      "This price did not reach the target. Use the actual exit reason.",
     );
-  if (reason === 'STOP' && exit > position.setup.stop)
+  if (reason === "STOP" && exit > position.setup.stop)
     throw new Error(
-      'This price did not reach the stop. Use the actual exit reason.'
+      "This price did not reach the stop. Use the actual exit reason.",
     );
   if (
-    reason === 'TIME' &&
+    reason === "TIME" &&
     timestamp < Date.parse(position.enteredAt) + 30 * 60_000
   )
-    throw new Error('The 30-minute time exit has not elapsed.');
+    throw new Error("The 30-minute time exit has not elapsed.");
   return {
     ...book,
     positions: book.positions.map((p) =>
@@ -354,7 +369,7 @@ export function closePaperPosition(
             charges,
             exitReason: reason,
           }
-        : p
+        : p,
     ),
   };
 }
@@ -389,14 +404,14 @@ export function paperStats(book: PaperBook) {
       : null,
     profitFactor: losses ? winners.reduce((a, b) => a + b, 0) / losses : null,
     sessions: new Set(
-      book.positions.map((p) => istDateKey(new Date(p.enteredAt)))
+      book.positions.map((p) => istDateKey(new Date(p.enteredAt))),
     ).size,
   };
 }
 
 export function parsePaperBook(
   raw: string | null,
-  now = new Date()
+  now = new Date(),
 ): PaperBook {
   if (raw === null) return emptyPaperBook();
   const book = JSON.parse(raw);
@@ -407,7 +422,7 @@ export function parsePaperBook(
     !Array.isArray(book.observations)
   )
     throw new Error(
-      'Paper journal is invalid. Export the raw backup before restoring it.'
+      "Paper journal is invalid. Export the raw backup before restoring it.",
     );
   const ids = new Set<string>();
   for (const p of book.positions) {
@@ -417,16 +432,16 @@ export function parsePaperBook(
       Date.parse(p.enteredAt) >= Date.parse(p.setup.expiresAt) ||
       Date.parse(p.enteredAt) > now.getTime()
     )
-      throw new Error('Paper journal contains invalid setup or entry times.');
+      throw new Error("Paper journal contains invalid setup or entry times.");
     if (
-      p?.mode !== 'PAPER' ||
-      'origin' in p ||
-      typeof p.id !== 'string' ||
+      p?.mode !== "PAPER" ||
+      "origin" in p ||
+      typeof p.id !== "string" ||
       ids.has(p.id) ||
       p.setup?.version !== STRATEGY_VERSION ||
-      p.setup?.side !== 'BUY' ||
+      p.setup?.side !== "BUY" ||
       p.id !== p.setup?.id ||
-      typeof p.notes !== 'string' ||
+      typeof p.notes !== "string" ||
       !Number.isInteger(p.quantity) ||
       p.quantity <= 0 ||
       ![
@@ -450,7 +465,7 @@ export function parsePaperBook(
       !Number.isFinite(Date.parse(p.enteredAt))
     )
       throw new Error(
-        'Paper journal contains an invalid position. Existing data was not overwritten.'
+        "Paper journal contains an invalid position. Existing data was not overwritten.",
       );
     if (
       isClosed(p) &&
@@ -459,39 +474,39 @@ export function parsePaperBook(
         p.charges < 0 ||
         !Number.isFinite(Date.parse(p.exitedAt)) ||
         Date.parse(p.exitedAt) < Date.parse(p.enteredAt) ||
-        !['TARGET', 'STOP', 'TIME', 'MANUAL'].includes(p.exitReason))
+        !["TARGET", "STOP", "TIME", "MANUAL"].includes(p.exitReason))
     )
-      throw new Error('Paper journal contains an invalid closed position.');
+      throw new Error("Paper journal contains an invalid closed position.");
     if (
       isClosed(p) &&
       (Date.parse(p.exitedAt) > now.getTime() ||
-        (p.exitReason === 'TARGET' && p.exit < p.setup.target) ||
-        (p.exitReason === 'STOP' && p.exit > p.setup.stop) ||
-        (p.exitReason === 'TIME' &&
+        (p.exitReason === "TARGET" && p.exit < p.setup.target) ||
+        (p.exitReason === "STOP" && p.exit > p.setup.stop) ||
+        (p.exitReason === "TIME" &&
           Date.parse(p.exitedAt) < Date.parse(p.enteredAt) + 30 * 60_000))
     )
-      throw new Error('Paper journal contains an inconsistent exit.');
+      throw new Error("Paper journal contains an inconsistent exit.");
     if (
       !isClosed(p) &&
       [p.exit, p.charges, p.exitReason].some((value) => value !== undefined)
     )
-      throw new Error('Paper journal contains an incomplete exit.');
+      throw new Error("Paper journal contains an incomplete exit.");
     ids.add(p.id);
   }
   if (book.positions.filter((p: PaperPosition) => !isClosed(p)).length > 1)
-    throw new Error('Paper journal contains overlapping open positions.');
+    throw new Error("Paper journal contains overlapping open positions.");
   if (
     book.observations.some(
       (o: PaperObservation) =>
         !o ||
-        typeof o.id !== 'string' ||
-        typeof o.symbol !== 'string' ||
-        typeof o.reason !== 'string' ||
+        typeof o.id !== "string" ||
+        typeof o.symbol !== "string" ||
+        typeof o.reason !== "string" ||
         !Number.isFinite(Date.parse(o.at)) ||
-        Date.parse(o.at) > now.getTime()
+        Date.parse(o.at) > now.getTime(),
     )
   )
-    throw new Error('Paper observations are invalid.');
+    throw new Error("Paper observations are invalid.");
   validateResearchEvidence(book.research, now);
   return book;
 }

@@ -1,8 +1,8 @@
-'use client';
-import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
-import type { PriceData } from '@/contexts/AppContext';
-import { useScannerBook } from '@/hooks/useScannerBook';
+"use client";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import type { PriceData } from "@/contexts/AppContext";
+import { useScannerBook } from "@/hooks/useScannerBook";
 import {
   addScannerObservation,
   captureComparison,
@@ -22,32 +22,32 @@ import {
   type ScannerBook,
   type ScannerContext,
   type ScannerPosition,
-} from '@/lib/scannerJournal';
-import { isClosed, positionPL, type ExitReason } from '@/lib/paperBook';
-import type { ComparisonSnapshot } from '@/lib/researchEvidence';
-import { estimateCashCharges } from '@/lib/brokerCharges';
+} from "@/lib/scannerJournal";
+import { isClosed, positionPL, type ExitReason } from "@/lib/paperBook";
+import type { ComparisonSnapshot } from "@/lib/researchEvidence";
+import { estimateCashCharges } from "@/lib/brokerCharges";
 import {
   STRATEGY_VERSION,
   SCANNER_3R_VERSION,
   type CashStrategyVersion,
-} from '@/lib/paperStrategy';
-import { fetchScannerQuote } from '@/lib/scannerFeed';
-import { isIndianMarketOpen, istDateKey } from '@/lib/marketHours';
-import { displayTime } from './DataStatusPanel';
+} from "@/lib/paperStrategy";
+import { fetchScannerQuote } from "@/lib/scannerFeed";
+import { isIndianMarketOpen, istDateKey } from "@/lib/marketHours";
+import { displayTime } from "./DataStatusPanel";
 
-const card = 'rounded-2xl border border-slate-700 bg-slate-900/60 p-4';
+const card = "rounded-2xl border border-slate-700 bg-slate-900/60 p-4";
 const input =
-  'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white';
+  "mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white";
 const button =
-  'rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold disabled:opacity-40';
+  "rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold disabled:opacity-40";
 const money = (n: number) => `₹${n.toFixed(2)}`;
 export function downloadScannerFile(
   name: string,
   value: string,
-  type = 'application/json'
+  type = "application/json",
 ) {
   const url = URL.createObjectURL(new Blob([value], { type }));
-  const a = document.createElement('a');
+  const a = document.createElement("a");
   a.href = url;
   a.download = name;
   a.click();
@@ -57,7 +57,7 @@ function Field({
   label,
   value,
   set,
-  type = 'number',
+  type = "number",
 }: {
   label: string;
   value: string;
@@ -70,8 +70,8 @@ function Field({
       <input
         className={input}
         type={type}
-        step={type === 'time' ? '1' : 'any'}
-        min={type === 'number' ? '0' : undefined}
+        step={type === "time" ? "1" : "any"}
+        min={type === "number" ? "0" : undefined}
         value={value}
         onChange={(e) => set(e.target.value)}
       />
@@ -79,38 +79,38 @@ function Field({
   );
 }
 const blankBroker = {
-  ltp: '',
-  quoteTime: '',
-  barTime: '',
-  stockOpen: '',
-  stockHigh: '',
-  stockLow: '',
-  stockClose: '',
-  stockVolume: '',
-  indexOpen: '',
-  indexHigh: '',
-  indexLow: '',
-  indexClose: '',
+  ltp: "",
+  quoteTime: "",
+  barTime: "",
+  stockOpen: "",
+  stockHigh: "",
+  stockLow: "",
+  stockClose: "",
+  stockVolume: "",
+  indexOpen: "",
+  indexHigh: "",
+  indexLow: "",
+  indexClose: "",
 };
 const brokerLabels: Record<keyof typeof blankBroker, string> = {
-  ltp: 'Broker stock LTP',
-  quoteTime: 'Broker exchange quote time (IST)',
-  barTime: 'Broker candle start time (IST)',
-  stockOpen: 'Broker stock open',
-  stockHigh: 'Broker stock high',
-  stockLow: 'Broker stock low',
-  stockClose: 'Broker stock close',
-  stockVolume: 'Broker stock candle volume',
-  indexOpen: 'Broker NIFTY open',
-  indexHigh: 'Broker NIFTY high',
-  indexLow: 'Broker NIFTY low',
-  indexClose: 'Broker NIFTY close',
+  ltp: "Broker stock LTP",
+  quoteTime: "Broker exchange quote time (IST)",
+  barTime: "Broker candle start time (IST)",
+  stockOpen: "Broker stock open",
+  stockHigh: "Broker stock high",
+  stockLow: "Broker stock low",
+  stockClose: "Broker stock close",
+  stockVolume: "Broker stock candle volume",
+  indexOpen: "Broker NIFTY open",
+  indexHigh: "Broker NIFTY high",
+  indexLow: "Broker NIFTY low",
+  indexClose: "Broker NIFTY close",
 };
 function SnapshotTable({ snapshot }: { snapshot: ComparisonSnapshot }) {
   return (
     <div className="mt-3 overflow-x-auto text-xs">
       <p>
-        Captured {displayTime(snapshot.capturedAt)} · exchange{' '}
+        Captured {displayTime(snapshot.capturedAt)} · exchange{" "}
         {displayTime(snapshot.exchangeTime)} · LTP {money(snapshot.ltp)}
       </p>
       <p>
@@ -120,7 +120,7 @@ function SnapshotTable({ snapshot }: { snapshot: ComparisonSnapshot }) {
       <table className="mt-2 w-full text-left">
         <thead>
           <tr>
-            {['Feed', 'Open', 'High', 'Low', 'Close', 'Volume'].map((h) => (
+            {["Feed", "Open", "High", "Low", "Close", "Volume"].map((h) => (
               <th className="p-1" key={h}>
                 {h}
               </th>
@@ -129,10 +129,10 @@ function SnapshotTable({ snapshot }: { snapshot: ComparisonSnapshot }) {
         </thead>
         <tbody>
           {[
-            ['Stock', snapshot.stock],
-            ['NIFTY', snapshot.index],
+            ["Stock", snapshot.stock],
+            ["NIFTY", snapshot.index],
           ].map(([name, data]) => {
-            const c = data as ComparisonSnapshot['stock'];
+            const c = data as ComparisonSnapshot["stock"];
             return (
               <tr key={String(name)}>
                 <td className="p-1">{String(name)}</td>
@@ -141,7 +141,7 @@ function SnapshotTable({ snapshot }: { snapshot: ComparisonSnapshot }) {
                     {v}
                   </td>
                 ))}
-                <td className="p-1">{name === 'Stock' ? c.volume : '—'}</td>
+                <td className="p-1">{name === "Stock" ? c.volume : "—"}</td>
               </tr>
             );
           })}
@@ -167,19 +167,19 @@ export default function ScannerJournal({
   const journal = useScannerBook();
   const { book, study, symbols, ready, studyReady, transact } = journal;
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [message, setMessage] = useState('');
+    [error, setError] = useState(""),
+    [message, setMessage] = useState("");
   const [snapshot, setSnapshot] = useState<ComparisonSnapshot | null>(null),
     [broker, setBroker] = useState(blankBroker);
-  const [feeStop, setFeeStop] = useState(''),
-    [feeTarget, setFeeTarget] = useState(''),
-    [feeRef, setFeeRef] = useState(''),
+  const [feeStop, setFeeStop] = useState(""),
+    [feeTarget, setFeeTarget] = useState(""),
+    [feeRef, setFeeRef] = useState(""),
     [feeSource, setFeeSource] = useState<
-      'BROKER_CALCULATOR' | 'ACCOUNT_TARIFF'
-    >('BROKER_CALCULATOR');
-  const [notes, setNotes] = useState(''),
+      "BROKER_CALCULATOR" | "ACCOUNT_TARIFF"
+    >("BROKER_CALCULATOR");
+  const [notes, setNotes] = useState(""),
     [reviewed, setReviewed] = useState(false),
-    [observation, setObservation] = useState('');
+    [observation, setObservation] = useState("");
   const [incoming, setIncoming] = useState<ScannerBook | null>(null),
     [replaceUnreadable, setReplaceUnreadable] = useState(false);
   const [historyVersion, setHistoryVersion] =
@@ -188,29 +188,36 @@ export default function ScannerJournal({
   useEffect(() => {
     setSnapshot(null);
     setBroker(blankBroker);
-    setNotes('');
+    setNotes("");
     setReviewed(false);
-    setError('');
+    setError("");
   }, [selected]);
   const clock = now || new Date(0);
   const preview =
     context && now && ready && studyReady
-      ? previewScannerEntry(book, study, symbols, context, now)
+      ? previewScannerEntry(
+          book,
+          study,
+          symbols,
+          context,
+          now,
+          journal.swingPositions,
+        )
       : null;
-  const feeKey = preview?.key || '';
-  const lastFeeKey = useRef('');
+  const feeKey = preview?.key || "";
+  const lastFeeKey = useRef("");
   useEffect(() => {
     if (feeKey && feeKey !== lastFeeKey.current) {
       lastFeeKey.current = feeKey;
-      setFeeStop('');
-      setFeeTarget('');
-      setFeeRef('');
+      setFeeStop("");
+      setFeeTarget("");
+      setFeeRef("");
       setReviewed(false);
     }
   }, [feeKey]);
   const versionBook = scannerVersionBook(book, historyVersion);
   const stats = scannerStats(book, historyVersion),
-    account = sharedAccount(book, study, clock);
+    account = sharedAccount(book, study, clock, journal.swingPositions);
   const comparison = now
     ? latestScannerComparison(book, selected, now)
     : undefined;
@@ -218,13 +225,13 @@ export default function ScannerJournal({
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
-    setError('');
-    setMessage('');
+    setError("");
+    setMessage("");
     try {
       await fn();
       setMessage(success);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Action failed.');
+      setError(e instanceof Error ? e.message : "Action failed.");
     } finally {
       lock.current = false;
       setBusy(false);
@@ -233,22 +240,22 @@ export default function ScannerJournal({
   const disabled = !ready || busy;
   function capture() {
     void action(() => {
-      if (!context) throw new Error('Recheck this share first.');
+      if (!context) throw new Error("Recheck this share first.");
       setSnapshot(
         captureComparison(
           selected,
           context.data.quotes[selected],
           context.data.candles[selected] || [],
-          context.data.candles.NIFTY || []
-        )
+          context.data.candles.NIFTY || [],
+        ),
       );
       setBroker(blankBroker);
-    }, 'Snapshot captured. Enter independent Angel One values; save within five minutes.');
+    }, "Snapshot captured. Enter independent Angel One values; save within five minutes.");
   }
   function saveComparison() {
     void action(async () => {
       if (!snapshot || Object.values(broker).some((v) => !v.trim()))
-        throw new Error('Complete all broker fields independently.');
+        throw new Error("Complete all broker fields independently.");
       const day = istDateKey(new Date(snapshot.capturedAt));
       await transact((b) =>
         saveScannerComparison(b, snapshot, {
@@ -268,25 +275,25 @@ export default function ScannerJournal({
             low: +broker.indexLow,
             close: +broker.indexClose,
           },
-        })
+        }),
       );
       setSnapshot(null);
       setBroker(blankBroker);
-    }, 'Comparison saved. A mismatch blocks entry until a fresh comparison passes.');
+    }, "Comparison saved. A mismatch blocks entry until a fresh comparison passes.");
   }
   function saveFees() {
     void action(async () => {
       if (!context || !feeStop.trim() || !feeTarget.trim())
-        throw new Error('Enter both fee totals.');
+        throw new Error("Enter both fee totals.");
       await transact((b, s, fixed) => {
         const current = previewScannerEntry(b, s, fixed, context);
         if (
           !current.key ||
-          current.result?.status !== 'SHORTLIST' ||
+          current.result?.status !== "SHORTLIST" ||
           current.key !== feeKey
         )
           throw new Error(
-            'The quote or proposed quantity changed. Recheck and verify the new fees.'
+            "The quote or proposed quantity changed. Recheck and verify the new fees.",
           );
         return saveScannerFees(b, {
           key: current.key,
@@ -297,7 +304,7 @@ export default function ScannerJournal({
           reference: feeRef,
         });
       }, true);
-    }, 'Fee comparison saved for this exact proposed trade. Review any remaining entry blocks.');
+    }, "Fee comparison saved for this exact proposed trade. Review any remaining entry blocks.");
   }
   return (
     <section
@@ -318,11 +325,11 @@ export default function ScannerJournal({
           changing devices can lose access to these records.
         </p>
         <p className="mt-2 text-xs text-slate-300">
-          Study shares:{' '}
-          {studyReady ? symbols.join(', ') || 'not selected' : 'checking…'}. Use{' '}
+          Study shares:{" "}
+          {studyReady ? symbols.join(", ") || "not selected" : "checking…"}. Use{" "}
           <Link href="/signals" className="underline">
             Practice
-          </Link>{' '}
+          </Link>{" "}
           for their entries.
         </p>
         <p className="mt-2 text-xs">
@@ -333,14 +340,14 @@ export default function ScannerJournal({
         </p>
         {ready && studyReady && now && (
           <p className="mt-2 text-sm">
-            Combined equity {money(account.equity)} · remaining risk per entry{' '}
-            {money(account.riskBudget)} · combined entries today{' '}
+            Combined equity {money(account.equity)} · remaining risk per entry{" "}
+            {money(account.riskBudget)} · combined entries today{" "}
             {account.tradesToday}
           </p>
         )}
         {(!ready || !studyReady) && (
           <p role="alert" className="mt-2 text-amber-200">
-            {journal.error || journal.studyError || 'Loading journals…'} New
+            {journal.error || journal.studyError || "Loading journals…"} New
             entries are blocked until both journals can be read. Existing
             scanner exits remain available when its own journal is readable.
           </p>
@@ -372,12 +379,12 @@ export default function ScannerJournal({
         </label>
         <p className="mt-3 text-sm">
           {historyVersion === SCANNER_3R_VERSION
-            ? '3R v2 only'
-            : '2R v1 history only'}
-          : {stats.count} closed · {stats.wins} wins · {stats.losses} losses ·{' '}
-          {stats.breakeven} breakeven · net {money(stats.net)} ·{' '}
+            ? "3R v2 only"
+            : "2R v1 history only"}
+          : {stats.count} closed · {stats.wins} wins · {stats.losses} losses ·{" "}
+          {stats.breakeven} breakeven · net {money(stats.net)} ·{" "}
           {stats.winRate === null
-            ? 'win rate not available'
+            ? "win rate not available"
             : `${stats.winRate.toFixed(1)}% net winners`}
         </p>
         <p className="mt-1 text-xs text-slate-400">
@@ -413,10 +420,10 @@ export default function ScannerJournal({
                         fees,
                         reason,
                         time,
-                        text
-                      )
+                        text,
+                      ),
                     ),
-                  'Scanner paper exit recorded. No broker order was sent.'
+                  "Scanner paper exit recorded. No broker order was sent.",
                 )
               }
             />
@@ -427,7 +434,7 @@ export default function ScannerJournal({
         <h3 className="font-semibold">
           {selected
             ? `Review scanner paper entry · ${selected}`
-            : 'Review a scanner candidate'}
+            : "Review a scanner candidate"}
         </h3>
         <p className="mt-2 text-xs">
           This entry form always uses 3R v2. The results selector only changes
@@ -454,17 +461,17 @@ export default function ScannerJournal({
             </p>
             {preview?.result?.plan && (
               <p className="mt-3 text-sm">
-                Journal plan using remaining combined budget: ask{' '}
-                {money(preview.result.plan.entry)} · quantity{' '}
-                {preview.result.plan.quantity} · stop{' '}
-                {money(preview.result.plan.stop)} · target{' '}
-                {money(preview.result.plan.target)} · total risk{' '}
-                {money(preview.result.plan.risk)} · net R:R{' '}
-                {preview.result.plan.netRR.toFixed(3)} · planning fees{' '}
-                {money(preview.result.plan.planningCharges)} plus slippage{' '}
+                Journal plan using remaining combined budget: ask{" "}
+                {money(preview.result.plan.entry)} · quantity{" "}
+                {preview.result.plan.quantity} · stop{" "}
+                {money(preview.result.plan.stop)} · target{" "}
+                {money(preview.result.plan.target)} · total risk{" "}
+                {money(preview.result.plan.risk)} · net R:R{" "}
+                {preview.result.plan.netRR.toFixed(3)} · planning fees{" "}
+                {money(preview.result.plan.planningCharges)} plus slippage{" "}
                 {money(
                   preview.result.plan.executionReserve ??
-                    preview.config.slippage
+                    preview.config.slippage,
                 )}
               </p>
             )}
@@ -497,7 +504,7 @@ export default function ScannerJournal({
                       <Field
                         key={key}
                         label={brokerLabels[key]}
-                        type={key.endsWith('Time') ? 'time' : 'number'}
+                        type={key.endsWith("Time") ? "time" : "number"}
                         value={broker[key]}
                         set={(v) => setBroker((b) => ({ ...b, [key]: v }))}
                       />
@@ -515,9 +522,9 @@ export default function ScannerJournal({
               <p className="mt-2 text-xs">
                 {comparison
                   ? comparison.passed
-                    ? 'Scanner comparison matched today.'
-                    : `Latest comparison failed: ${comparison.issues.join(' ')}`
-                  : 'No saved scanner comparison for this share today.'}
+                    ? "Scanner comparison matched today."
+                    : `Latest comparison failed: ${comparison.issues.join(" ")}`
+                  : "No saved scanner comparison for this share today."}
               </p>
             </div>
             <div
@@ -528,7 +535,7 @@ export default function ScannerJournal({
                 2. Verify fees for the journal plan
               </h4>
               <p className="mt-2 text-xs">
-                Use{' '}
+                Use{" "}
                 <a
                   className="underline"
                   href="https://www.angelone.in/calculators/brokerage-calculator"
@@ -543,8 +550,8 @@ export default function ScannerJournal({
               </p>
               {preview?.result?.plan && (
                 <p className="mt-2 text-xs">
-                  Published estimate: stop{' '}
-                  {money(preview.result.plan.atStop.total)} · target{' '}
+                  Published estimate: stop{" "}
+                  {money(preview.result.plan.atStop.total)} · target{" "}
                   {money(preview.result.plan.atTarget.total)}. Higher broker
                   totals require extra charges in the scanner settings and
                   another recheck.
@@ -623,10 +630,11 @@ export default function ScannerJournal({
                 I checked scheduled events, costs and available time to
                 supervise this paper position.
               </label>
-              {(
-                preview?.reasons || [
-                  'Recheck this share and wait for a complete current scan.',
-                ]
+              {(journal.swingError
+                ? [journal.swingError]
+                : preview?.reasons || [
+                    "Recheck this share and wait for a complete current scan.",
+                  ]
               ).map((r) => (
                 <p className="mt-2 text-xs text-amber-200" key={r}>
                   {r}
@@ -637,6 +645,7 @@ export default function ScannerJournal({
                 disabled={
                   disabled ||
                   !studyReady ||
+                  !!journal.swingError ||
                   scanBusy ||
                   !preview?.allowed ||
                   !reviewed ||
@@ -646,23 +655,25 @@ export default function ScannerJournal({
                   void action(async () => {
                     if (!context || document.hidden)
                       throw new Error(
-                        'Keep the scanner visible and recheck before entry.'
+                        "Keep the scanner visible and recheck before entry.",
                       );
                     await transact(
-                      (b, s, fixed) =>
+                      (b, s, fixed, swing) =>
                         openScannerPosition(
                           b,
                           s,
                           fixed,
                           context,
                           notes,
-                          reviewed
+                          reviewed,
+                          new Date(),
+                          swing,
                         ),
-                      true
+                      true,
                     );
-                    setNotes('');
+                    setNotes("");
                     setReviewed(false);
-                  }, 'Scanner paper entry saved at the observed ask. No broker order was sent.')
+                  }, "Scanner paper entry saved at the observed ask. No broker order was sent.")
                 }
               >
                 Record scanner paper entry at ask
@@ -695,10 +706,10 @@ export default function ScannerJournal({
             onClick={() =>
               void action(async () => {
                 await transact((b) =>
-                  addScannerObservation(b, selected, observation)
+                  addScannerObservation(b, selected, observation),
                 );
-                setObservation('');
-              }, 'Scanner observation saved; it is not a trade.')
+                setObservation("");
+              }, "Scanner observation saved; it is not a trade.")
             }
           >
             Save selected-share observation
@@ -709,10 +720,10 @@ export default function ScannerJournal({
             onClick={() =>
               void action(async () => {
                 await transact((b) =>
-                  addScannerObservation(b, 'SESSION', observation)
+                  addScannerObservation(b, "SESSION", observation),
                 );
-                setObservation('');
-              }, 'Scanner session note saved.')
+                setObservation("");
+              }, "Scanner session note saved.")
             }
           >
             Save scanner session note
@@ -720,7 +731,7 @@ export default function ScannerJournal({
         </div>
         <details className="mt-3">
           <summary>
-            Saved observations for selected version ·{' '}
+            Saved observations for selected version ·{" "}
             {versionBook.observations.length}
           </summary>
           {versionBook.observations
@@ -735,8 +746,8 @@ export default function ScannerJournal({
       </div>
       <div className={card}>
         <h3 className="font-semibold">
-          Scanner trade history ·{' '}
-          {historyVersion === SCANNER_3R_VERSION ? '3R v2' : '2R v1'} ·{' '}
+          Scanner trade history ·{" "}
+          {historyVersion === SCANNER_3R_VERSION ? "3R v2" : "2R v1"} ·{" "}
           {versionBook.positions.length}
         </h3>
         {!versionBook.positions.length && (
@@ -748,13 +759,13 @@ export default function ScannerJournal({
           .map((p) => (
             <details className="mt-3 border-t border-slate-700 pt-2" key={p.id}>
               <summary>
-                {p.setup.symbol} · {displayTime(p.enteredAt)} ·{' '}
+                {p.setup.symbol} · {displayTime(p.enteredAt)} ·{" "}
                 {isClosed(p)
                   ? `${p.exitReason} · net ${money(positionPL(p))}`
-                  : 'OPEN'}
+                  : "OPEN"}
               </summary>
               <p className="mt-2 text-xs">
-                {p.setup.version} · {p.quantity} shares · entry {money(p.entry)}{' '}
+                {p.setup.version} · {p.quantity} shares · entry {money(p.entry)}{" "}
                 · stop {money(p.setup.stop)} · target {money(p.setup.target)} ·
                 planned risk {money(p.plannedRisk)}
               </p>
@@ -787,7 +798,7 @@ export default function ScannerJournal({
             onClick={() =>
               downloadScannerFile(
                 `scanner-journal-${istDateKey()}.json`,
-                JSON.stringify(book, null, 2)
+                JSON.stringify(book, null, 2),
               )
             }
           >
@@ -800,7 +811,7 @@ export default function ScannerJournal({
               downloadScannerFile(
                 `scanner-trades-${historyVersion}-${istDateKey()}.csv`,
                 scannerCSV(book, historyVersion),
-                'text/csv'
+                "text/csv",
               )
             }
           >
@@ -813,9 +824,9 @@ export default function ScannerJournal({
                 () =>
                   downloadScannerFile(
                     `scanner-raw-${istDateKey()}.json`,
-                    localStorage.getItem(SCANNER_BOOK_KEY) || 'null'
+                    localStorage.getItem(SCANNER_BOOK_KEY) || "null",
                   ),
-                'Raw scanner storage exported.'
+                "Raw scanner storage exported.",
               )
             }
           >
@@ -840,19 +851,19 @@ export default function ScannerJournal({
               if (file)
                 void action(async () => {
                   if (file.size > 8_000_000)
-                    throw new Error('Backup exceeds 8 MB.');
+                    throw new Error("Backup exceeds 8 MB.");
                   setIncoming(parseScannerBook(await file.text()));
-                }, 'Backup validated. Review its counts, then merge.');
-              e.target.value = '';
+                }, "Backup validated. Review its counts, then merge.");
+              e.target.value = "";
             }}
           />
         </label>
         {incoming && (
           <>
             <p className="mt-2 text-sm">
-              Selected backup: {incoming.positions.length} entries,{' '}
-              {incoming.comparisons.length} comparisons,{' '}
-              {incoming.feeChecks.length} fee checks,{' '}
+              Selected backup: {incoming.positions.length} entries,{" "}
+              {incoming.comparisons.length} comparisons,{" "}
+              {incoming.feeChecks.length} fee checks,{" "}
               {incoming.observations.length} notes.
             </p>
             {!ready && (
@@ -873,7 +884,7 @@ export default function ScannerJournal({
                 void action(async () => {
                   await journal.restore(incoming, replaceUnreadable);
                   setIncoming(null);
-                }, 'Scanner backup restored. Study storage was not changed.')
+                }, "Scanner backup restored. Study storage was not changed.")
               }
             >
               Merge scanner backup
@@ -899,17 +910,17 @@ function ScannerOpenPosition({
     fees: number,
     reason: ExitReason,
     at: string,
-    notes: string
+    notes: string,
   ) => Promise<void>;
 }) {
   const [quote, setQuote] = useState<PriceData | undefined>(),
-    [feedError, setFeedError] = useState(''),
+    [feedError, setFeedError] = useState(""),
     [loading, setLoading] = useState(false);
-  const [exit, setExit] = useState(''),
-    [fees, setFees] = useState(''),
-    [reason, setReason] = useState<ExitReason>('MANUAL'),
-    [at, setAt] = useState(''),
-    [notes, setNotes] = useState('');
+  const [exit, setExit] = useState(""),
+    [fees, setFees] = useState(""),
+    [reason, setReason] = useState<ExitReason>("MANUAL"),
+    [at, setAt] = useState(""),
+    [notes, setNotes] = useState("");
   const controller = useRef<AbortController | null>(null),
     mounted = useRef(false);
   async function refresh() {
@@ -918,13 +929,13 @@ function ScannerOpenPosition({
     controller.current = abort;
     setLoading(true);
     setQuote(undefined);
-    setFeedError('');
+    setFeedError("");
     try {
       const value = await fetchScannerQuote(p.setup.symbol, abort.signal);
       if (mounted.current && !abort.signal.aborted) setQuote(value);
     } catch (e) {
       if (mounted.current)
-        setFeedError(e instanceof Error ? e.message : 'Quote unavailable.');
+        setFeedError(e instanceof Error ? e.message : "Quote unavailable.");
     } finally {
       if (controller.current === abort) controller.current = null;
       if (mounted.current) setLoading(false);
@@ -933,8 +944,8 @@ function ScannerOpenPosition({
   useEffect(() => {
     mounted.current = true;
     document
-      .getElementById('scanner-open-position')
-      ?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+      .getElementById("scanner-open-position")
+      ?.scrollIntoView?.({ block: "start", behavior: "smooth" });
     if (isIndianMarketOpen()) void refresh();
     const timer = window.setInterval(() => {
       if (isIndianMarketOpen()) void refresh();
@@ -943,12 +954,12 @@ function ScannerOpenPosition({
       if (document.hidden) controller.current?.abort();
       else if (isIndianMarketOpen()) void refresh();
     };
-    document.addEventListener('visibilitychange', visibility);
+    document.addEventListener("visibilitychange", visibility);
     return () => {
       mounted.current = false;
       controller.current?.abort();
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', visibility);
+      document.removeEventListener("visibilitychange", visibility);
     };
     // The position is immutable and this component is keyed by its ID.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -958,12 +969,12 @@ function ScannerOpenPosition({
   const timeDue = now.getTime() >= Date.parse(p.enteredAt) + 30 * 60000;
   const alert =
     bid !== undefined && bid <= p.setup.stop
-      ? 'Stop reached — record the observed exit.'
+      ? "Stop reached — record the observed exit."
       : bid !== undefined && bid >= p.setup.target
-        ? 'Target reached — record the observed exit.'
+        ? "Target reached — record the observed exit."
         : timeDue
-          ? '30-minute time exit due.'
-          : 'Supervise this position; no automatic exit.';
+          ? "30-minute time exit due."
+          : "Supervise this position; no automatic exit.";
   const estimate =
     Number(exit) > 0
       ? estimateCashCharges(p.entry, Number(exit), p.quantity).total
@@ -978,11 +989,11 @@ function ScannerOpenPosition({
         Open scanner paper position · {p.setup.symbol}
       </h3>
       <p className="mt-2 text-sm">
-        {p.setup.version} · {p.quantity} shares at {money(p.entry)} · stop{' '}
+        {p.setup.version} · {p.quantity} shares at {money(p.entry)} · stop{" "}
         {money(p.setup.stop)} · target {money(p.setup.target)}
       </p>
       <p className="mt-2 text-xs">
-        Entered {displayTime(p.enteredAt)} · time exit due{' '}
+        Entered {displayTime(p.enteredAt)} · time exit due{" "}
         {displayTime(new Date(Date.parse(p.enteredAt) + 1800000).toISOString())}
       </p>
       <p role="status" className="mt-2 font-semibold text-amber-200">
@@ -992,7 +1003,7 @@ function ScannerOpenPosition({
         {feedError ||
           problem ||
           (bid === undefined
-            ? 'Executable bid unavailable.'
+            ? "Executable bid unavailable."
             : `Current bid ${money(bid || 0)} · exchange ${displayTime(quote?.exchangeTime)}`)}
       </p>
       <button
@@ -1025,8 +1036,8 @@ function ScannerOpenPosition({
               estimateCashCharges(p.entry, Number(quote.bid), p.quantity)
                 .total +
                 p.proof.config.roundingReserve +
-                p.proof.config.extraCharges
-            )
+                p.proof.config.extraCharges,
+            ),
           );
         }}
       >

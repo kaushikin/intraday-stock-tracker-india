@@ -1,19 +1,19 @@
-'use client';
-import type { ReactNode } from 'react';
-import { usePathname } from 'next/navigation';
-import { AppProvider } from '@/contexts/AppContext';
-import { AlertProvider } from '@/contexts/AlertContext';
-import AlertToasts from './AlertToasts';
-import BottomNav from './BottomNav';
-import Disclaimer from './Disclaimer';
-import MarketStatus from './MarketStatus';
-import GoldPetalAlertGuard from './GoldPetalAlertGuard';
+"use client";
+import type { ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { AppProvider } from "@/contexts/AppContext";
+import { AlertProvider } from "@/contexts/AlertContext";
+import AlertToasts from "./AlertToasts";
+import BottomNav from "./BottomNav";
+import Disclaimer from "./Disclaimer";
+import MarketStatus from "./MarketStatus";
+import GoldPetalAlertGuard from "./GoldPetalAlertGuard";
 
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  if (pathname === '/login') return <>{children}</>;
+  if (pathname === "/login") return <>{children}</>;
   // Do not mount journal readers, persisted app state or live polling in the demo.
-  if (pathname === '/market/demo') {
+  if (pathname === "/market/demo") {
     return (
       <main className="mx-auto min-h-screen max-w-md px-5 py-6">
         {children}
@@ -24,7 +24,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
     <AlertProvider>
       <AppProvider
         autoRefresh={
-          pathname !== '/market' && !pathname.startsWith('/commodities')
+          !pathname.startsWith("/market") &&
+          !pathname.startsWith("/commodities")
         }
       >
         <AlertToasts />
@@ -41,7 +42,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
                 Private paper-trading workspace
               </p>
             </div>
-            {pathname.startsWith('/commodities') ? (
+            {pathname.startsWith("/commodities") ? (
               <span className="text-xs text-teal-200">
                 MCX · quotes on request
               </span>

@@ -1,14 +1,14 @@
-'use client';
+"use client";
 
-import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
-import { useApp } from '@/contexts/AppContext';
-import { INSTRUMENTS } from '@/lib/instruments';
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { useApp } from "@/contexts/AppContext";
+import { INSTRUMENTS } from "@/lib/instruments";
 import {
   findPaperSetup,
   PaperSetup,
   STRATEGY_VERSION,
-} from '@/lib/paperStrategy';
+} from "@/lib/paperStrategy";
 import {
   closePaperPosition,
   ExitReason,
@@ -20,35 +20,35 @@ import {
   PaperPosition,
   positionPL,
   previewPaperEntry,
-} from '@/lib/paperBook';
-import { getIndianMarketStatus, istDateKey } from '@/lib/marketHours';
-import { analyzeMarketCondition } from '@/lib/marketCondition';
-import { quoteProblem } from '@/lib/marketDataQuality';
-import { useScannerBook } from '@/hooks/useScannerBook';
+} from "@/lib/paperBook";
+import { getIndianMarketStatus, istDateKey } from "@/lib/marketHours";
+import { analyzeMarketCondition } from "@/lib/marketCondition";
+import { quoteProblem } from "@/lib/marketDataQuality";
+import { useScannerBook } from "@/hooks/useScannerBook";
 import {
   parseScannerBook,
   SCANNER_BOOK_KEY,
   sharedAccount,
   sharedEntryReasons,
-} from '@/lib/scannerJournal';
-import { usePaperBook } from '@/hooks/usePaperBook';
-import NewsContext from '@/components/NewsContext';
+} from "@/lib/scannerJournal";
+import { usePaperBook } from "@/hooks/usePaperBook";
+import NewsContext from "@/components/NewsContext";
 import DataStatusPanel, {
   optionalFeedsInitial,
-} from '@/components/DataStatusPanel';
-import BrokerChargesPanel from '@/components/BrokerChargesPanel';
-import ResearchChecklist from '@/components/ResearchChecklist';
-import { comparisonReady } from '@/lib/researchEvidence';
+} from "@/components/DataStatusPanel";
+import BrokerChargesPanel from "@/components/BrokerChargesPanel";
+import ResearchChecklist from "@/components/ResearchChecklist";
+import { comparisonReady } from "@/lib/researchEvidence";
 
 const money = (value: number) => `₹${value.toFixed(2)}`;
-const card = 'rounded-2xl border border-slate-800 bg-slate-900/60 p-4';
+const card = "rounded-2xl border border-slate-800 bg-slate-900/60 p-4";
 const input =
-  'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white';
+  "mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white";
 const button =
-  'rounded-xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40';
+  "rounded-xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40";
 function download(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
-  const anchor = document.createElement('a');
+  const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = name;
   anchor.click();
@@ -58,7 +58,7 @@ function Field({
   label,
   value,
   setValue,
-  step = '0.01',
+  step = "0.01",
 }: {
   label: string;
   value: string;
@@ -92,12 +92,12 @@ export default function SignalsPage() {
   const { book, ready, error: storageError, transact } = usePaperBook();
   const scannerJournal = useScannerBook();
   const [now, setNow] = useState<Date | null>(null),
-    [error, setError] = useState(''),
-    [message, setMessage] = useState(''),
+    [error, setError] = useState(""),
+    [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
-  const [charges, setCharges] = useState('15'),
-    [slippage, setSlippage] = useState('1'),
-    [notes, setNotes] = useState(''),
+  const [charges, setCharges] = useState("15"),
+    [slippage, setSlippage] = useState("1"),
+    [notes, setNotes] = useState(""),
     [reviewed, setReviewed] = useState(false);
   const [optionalFeeds, setOptionalFeeds] = useState(optionalFeedsInitial);
   const [legacyCount, setLegacyCount] = useState(0);
@@ -106,7 +106,7 @@ export default function SignalsPage() {
     const timer = window.setInterval(() => setNow(new Date()), 5000);
     try {
       const old = JSON.parse(
-        localStorage.getItem('tracked_signals_v1') || '[]'
+        localStorage.getItem("tracked_signals_v1") || "[]",
       );
       setLegacyCount(Array.isArray(old) ? old.length : 0);
     } catch {
@@ -119,8 +119,8 @@ export default function SignalsPage() {
     watchlist
       .filter(
         (symbol) =>
-          INSTRUMENTS[symbol]?.exchange === 'NSE' &&
-          INSTRUMENTS[symbol]?.category !== 'INDEX'
+          INSTRUMENTS[symbol]?.exchange === "NSE" &&
+          INSTRUMENTS[symbol]?.category !== "INDEX",
       )
       .slice(0, 3);
   const newsSymbol = symbols[0];
@@ -129,26 +129,32 @@ export default function SignalsPage() {
   }, [newsSymbol]);
   const account = useMemo(
     () => paperAccount(book, now || new Date(0)),
-    [book, now]
+    [book, now],
   );
   const stats = useMemo(() => paperStats(book), [book]);
   const combined = useMemo(
-    () => sharedAccount(scannerJournal.book, book, now || new Date(0)),
-    [scannerJournal.book, book, now]
+    () =>
+      sharedAccount(
+        scannerJournal.book,
+        book,
+        now || new Date(0),
+        scannerJournal.swingPositions,
+      ),
+    [scannerJournal.book, scannerJournal.swingPositions, book, now],
   );
   const regime = useMemo(
     () => analyzeMarketCondition(candles.NIFTY || [], now || new Date(0)),
-    [candles, now]
+    [candles, now],
   );
   async function action(fn: () => Promise<void>, success: string) {
     setBusy(true);
-    setError('');
-    setMessage('');
+    setError("");
+    setMessage("");
     try {
       await fn();
       setMessage(success);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Action failed.');
+      setError(e instanceof Error ? e.message : "Action failed.");
     } finally {
       setBusy(false);
       setNow(new Date());
@@ -157,12 +163,12 @@ export default function SignalsPage() {
   async function enter(setup: PaperSetup) {
     if (!comparisonReady(book, setup.symbol, new Date())) {
       setError(
-        'Complete a matching supervised broker comparison for this share today.'
+        "Complete a matching supervised broker comparison for this share today.",
       );
       return;
     }
     if (!reviewed) {
-      setError('Complete the session/event checklist first.');
+      setError("Complete the session/event checklist first.");
       return;
     }
     await action(
@@ -170,19 +176,19 @@ export default function SignalsPage() {
         transact((latest) => {
           if (!comparisonReady(latest, setup.symbol, new Date()))
             throw new Error(
-              'Today’s supervised comparison is pending or failed.'
+              "Today’s supervised comparison is pending or failed.",
             );
           const latestSetup = findPaperSetup(
             setup.symbol,
             candles[setup.symbol] || [],
             candles.NIFTY || [],
             prices[setup.symbol],
-            new Date()
+            new Date(),
           );
           if (latestSetup.setup?.id !== setup.id)
             throw new Error(
-              latestSetup.reasons.join(' ') ||
-                'The current setup changed. Review it again.'
+              latestSetup.reasons.join(" ") ||
+                "The current setup changed. Review it again.",
             );
           const changed = openPaperPosition(
             latest,
@@ -191,7 +197,7 @@ export default function SignalsPage() {
             Number(charges),
             Number(slippage),
             notes,
-            new Date()
+            new Date(),
           );
           const recorded = changed.positions.at(-1)!;
           const sharedReasons = sharedEntryReasons(
@@ -200,12 +206,12 @@ export default function SignalsPage() {
             recorded.plannedRisk,
             recorded.quantity * recorded.entry +
               recorded.estimatedCharges +
-              recorded.slippageAllowance
+              recorded.slippageAllowance,
           );
-          if (sharedReasons.length) throw new Error(sharedReasons.join(' '));
+          if (sharedReasons.length) throw new Error(sharedReasons.join(" "));
           return changed;
         }),
-      'Paper entry recorded at the observed ask. No broker order was sent.'
+      "Paper entry recorded at the observed ask. No broker order was sent.",
     );
   }
   async function logSkip(symbol: string, reason: string, setup?: PaperSetup) {
@@ -224,27 +230,27 @@ export default function SignalsPage() {
             },
           ],
         })),
-      'Observation recorded. It is not counted as an entered trade.'
+      "Observation recorded. It is not counted as an entered trade.",
     );
   }
   function exportCSV() {
     const header = [
-      'mode',
-      'strategy',
-      'symbol',
-      'entry_time',
-      'entry',
-      'quantity',
-      'initial_stop',
-      'initial_target',
-      'planned_total_risk',
-      'exit_time',
-      'exit',
-      'total_charges',
-      'exit_reason',
-      'net_pl',
-      'net_r',
-      'notes',
+      "mode",
+      "strategy",
+      "symbol",
+      "entry_time",
+      "entry",
+      "quantity",
+      "initial_stop",
+      "initial_target",
+      "planned_total_risk",
+      "exit_time",
+      "exit",
+      "total_charges",
+      "exit_reason",
+      "net_pl",
+      "net_r",
+      "notes",
     ];
     const rows = book.positions.map((p) => [
       p.mode,
@@ -256,24 +262,24 @@ export default function SignalsPage() {
       p.setup.stop,
       p.setup.target,
       p.plannedRisk,
-      p.exitedAt || '',
-      p.exit ?? '',
-      p.charges ?? '',
-      p.exitReason || '',
-      isClosed(p) ? positionPL(p) : '',
-      isClosed(p) ? positionPL(p) / p.plannedRisk : '',
+      p.exitedAt || "",
+      p.exit ?? "",
+      p.charges ?? "",
+      p.exitReason || "",
+      isClosed(p) ? positionPL(p) : "",
+      isClosed(p) ? positionPL(p) / p.plannedRisk : "",
       p.notes,
     ]);
     // Prevent spreadsheet formulas in user notes while preserving numeric cells.
     const cell = (value: unknown) => {
       let text = String(value);
-      if (typeof value === 'string' && /^[=+@-]/.test(text)) text = "'" + text;
+      if (typeof value === "string" && /^[=+@-]/.test(text)) text = "'" + text;
       return `"${text.replaceAll('"', '""')}"`;
     };
     download(
       `paper-trades-${istDateKey()}.csv`,
-      [header, ...rows].map((row) => row.map(cell).join(',')).join('\r\n'),
-      'text/csv'
+      [header, ...rows].map((row) => row.map(cell).join(",")).join("\r\n"),
+      "text/csv",
     );
   }
   return (
@@ -291,9 +297,9 @@ export default function SignalsPage() {
       <section className={card} aria-label="Study shares and automatic checks">
         <h2 className="font-semibold">Study shares and automatic checks</h2>
         <p className="mt-2 text-sm text-slate-300">
-          Shares being checked:{' '}
-          {symbols.join(', ') ||
-            'Choose up to three NSE cash shares in Watchlist'}
+          Shares being checked:{" "}
+          {symbols.join(", ") ||
+            "Choose up to three NSE cash shares in Watchlist"}
           . NIFTY supplies index confirmation. These shares are your research
           list; each needs a qualifying setup, verified data and affordable
           costs.
@@ -322,8 +328,8 @@ export default function SignalsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
         <span className="rounded-full bg-slate-800 px-3 py-2">
           {now
-            ? getIndianMarketStatus(now).replaceAll('_', ' ')
-            : 'Checking session…'}{' '}
+            ? getIndianMarketStatus(now).replaceAll("_", " ")
+            : "Checking session…"}{" "}
           · IST
         </span>
         <button
@@ -332,7 +338,7 @@ export default function SignalsPage() {
           onClick={() =>
             action(async () => {
               await Promise.all([updatePrices(), updateCandles()]);
-            }, 'Refresh finished. Check Data status for provider errors and timestamps.')
+            }, "Refresh finished. Check Data status for provider errors and timestamps.")
           }
         >
           Refresh data
@@ -391,9 +397,9 @@ export default function SignalsPage() {
           journals:
           {scannerJournal.ready
             ? ` combined equity ${money(combined.equity)}, remaining entry risk ${money(combined.riskBudget)}, ${combined.tradesToday}/2 entries today.`
-            : ' scanner journal unavailable; recover its backup before new entries.'}{' '}
+            : " scanner journal unavailable; recover its backup before new entries."}{" "}
           An open scanner position blocks study entries, and an open study
-          position blocks scanner entries.{' '}
+          position blocks scanner entries.{" "}
           <Link className="underline" href="/market#scanner-journal">
             Open scanner journal
           </Link>
@@ -515,7 +521,7 @@ export default function SignalsPage() {
         <h2 className="text-lg font-semibold">Watch, qualify, then record</h2>
         {!symbols.length && (
           <p className={card}>
-            Add up to three supported cash shares in{' '}
+            Add up to three supported cash shares in{" "}
             <Link className="text-teal-300 underline" href="/watchlist">
               Watchlist
             </Link>
@@ -528,7 +534,7 @@ export default function SignalsPage() {
             candles[symbol] || [],
             candles.NIFTY || [],
             prices[symbol],
-            now || new Date(0)
+            now || new Date(0),
           );
           const setup = decision.setup;
           const preview = setup
@@ -538,25 +544,28 @@ export default function SignalsPage() {
                 prices[symbol],
                 Number(charges),
                 Number(slippage),
-                now || new Date(0)
+                now || new Date(0),
               )
             : undefined;
           const compared = !!now && comparisonReady(book, symbol, now);
-          const sharedReasons = !scannerJournal.ready
-            ? [
-                'Scanner journal unavailable: new entries are blocked until its backup is recovered.',
-              ]
-            : preview
-              ? sharedEntryReasons(
-                  scannerJournal.book,
-                  book,
-                  preview.sizing.netLossAtStop,
-                  preview.entry * preview.sizing.suggestedQuantity +
-                    Number(charges) +
-                    Number(slippage),
-                  now || new Date(0)
-                )
-              : [];
+          const sharedReasons = scannerJournal.swingError
+            ? [scannerJournal.swingError]
+            : !scannerJournal.ready
+              ? [
+                  "Scanner journal unavailable: new entries are blocked until its backup is recovered.",
+                ]
+              : preview
+                ? sharedEntryReasons(
+                    scannerJournal.book,
+                    book,
+                    preview.sizing.netLossAtStop,
+                    preview.entry * preview.sizing.suggestedQuantity +
+                      Number(charges) +
+                      Number(slippage),
+                    now || new Date(0),
+                    scannerJournal.swingPositions,
+                  )
+                : [];
           const entryAllowed =
             !!preview?.allowed && compared && sharedReasons.length === 0;
           const reasons = [
@@ -564,7 +573,7 @@ export default function SignalsPage() {
             ...(preview?.reasons || decision.reasons),
             ...(!compared
               ? [
-                  'Supervised broker comparison for this share is pending today.',
+                  "Supervised broker comparison for this share is pending today.",
                 ]
               : []),
           ];
@@ -573,9 +582,9 @@ export default function SignalsPage() {
               <div className="flex justify-between gap-2">
                 <h3 className="font-bold">{symbol}</h3>
                 <span
-                  className={`text-xs ${entryAllowed ? 'text-teal-300' : 'text-amber-300'}`}
+                  className={`text-xs ${entryAllowed ? "text-teal-300" : "text-amber-300"}`}
                 >
-                  {entryAllowed ? 'Paper entry eligible' : 'Watch only'}
+                  {entryAllowed ? "Paper entry eligible" : "Watch only"}
                 </span>
               </div>
               {setup && (
@@ -600,14 +609,14 @@ export default function SignalsPage() {
                     R:R {preview?.sizing.netRiskReward.toFixed(2)}
                   </p>
                   <p className="mt-2 text-xs text-slate-500">
-                    Setup candle{' '}
-                    {new Date(setup.barTime).toLocaleTimeString('en-IN', {
-                      timeZone: 'Asia/Kolkata',
-                    })}{' '}
-                    IST · expires{' '}
-                    {new Date(setup.expiresAt).toLocaleTimeString('en-IN', {
-                      timeZone: 'Asia/Kolkata',
-                    })}{' '}
+                    Setup candle{" "}
+                    {new Date(setup.barTime).toLocaleTimeString("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                    })}{" "}
+                    IST · expires{" "}
+                    {new Date(setup.expiresAt).toLocaleTimeString("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                    })}{" "}
                     IST
                   </p>
                 </>
@@ -640,8 +649,8 @@ export default function SignalsPage() {
                   onClick={() =>
                     logSkip(
                       symbol,
-                      reasons.join(' ') || 'Eligible setup passed by trader.',
-                      setup
+                      reasons.join(" ") || "Eligible setup passed by trader.",
+                      setup,
                     )
                   }
                 >
@@ -679,10 +688,10 @@ export default function SignalsPage() {
                     cost,
                     reason,
                     at,
-                    new Date()
-                  )
+                    new Date(),
+                  ),
                 ),
-              'Paper exit recorded with its price, costs and time.'
+              "Paper exit recorded with its price, costs and time.",
             )
           }
         />
@@ -700,13 +709,13 @@ export default function SignalsPage() {
           </div>
           <div>
             <dt className="text-slate-400">Net expectancy / trade</dt>
-            <dd>{stats.count ? money(stats.expectancy) : 'No sample yet'}</dd>
+            <dd>{stats.count ? money(stats.expectancy) : "No sample yet"}</dd>
           </div>
           <div>
             <dt className="text-slate-400">Net win rate</dt>
             <dd>
               {stats.winRate === null
-                ? 'No sample yet'
+                ? "No sample yet"
                 : `${stats.winRate.toFixed(1)}%`}
             </dd>
           </div>
@@ -715,8 +724,8 @@ export default function SignalsPage() {
             <dd>
               {stats.profitFactor === null
                 ? stats.count
-                  ? 'No net losing trades'
-                  : 'No sample yet'
+                  ? "No net losing trades"
+                  : "No sample yet"
                 : stats.profitFactor.toFixed(2)}
             </dd>
           </div>
@@ -741,7 +750,7 @@ export default function SignalsPage() {
       </section>
       <details className={card}>
         <summary className="cursor-pointer font-semibold">
-          Paper journal · {book.positions.length} positions ·{' '}
+          Paper journal · {book.positions.length} positions ·{" "}
           {book.observations.length} observations
         </summary>
         <div className="mt-4 flex flex-wrap gap-3">
@@ -751,7 +760,7 @@ export default function SignalsPage() {
               download(
                 `paper-journal-${istDateKey()}.json`,
                 localStorage.getItem(PAPER_BOOK_KEY) || JSON.stringify(book),
-                'application/json'
+                "application/json",
               )
             }
           >
@@ -777,14 +786,14 @@ export default function SignalsPage() {
               key={p.id}
             >
               <p className="font-semibold">
-                {p.setup.symbol} · {p.quantity} shares ·{' '}
-                {isClosed(p) ? p.exitReason : 'OPEN'}
+                {p.setup.symbol} · {p.quantity} shares ·{" "}
+                {isClosed(p) ? p.exitReason : "OPEN"}
               </p>
               <p className="text-slate-400">
-                Entry {money(p.entry)} ·{' '}
+                Entry {money(p.entry)} ·{" "}
                 {isClosed(p)
                   ? `exit ${money(p.exit!)} · net ${money(positionPL(p))}`
-                  : 'Exit not yet recorded'}
+                  : "Exit not yet recorded"}
               </p>
               <p className="text-xs text-slate-500">{p.notes}</p>
             </div>
@@ -803,7 +812,7 @@ export default function SignalsPage() {
         <p className="mt-2 text-sm text-slate-400">
           {regime.available
             ? `Wilder ADX ${regime.adxValue.toFixed(1)} · ATR ${regime.atrPercent.toFixed(3)}% · ${regime.trendStrength} trend`
-            : 'Current indicator data unavailable'}
+            : "Current indicator data unavailable"}
         </p>
         <p className="mt-2 text-xs text-slate-500">{regime.recommendation}</p>
       </section>
@@ -816,9 +825,9 @@ export default function SignalsPage() {
       )}
       <p className="text-xs leading-relaxed text-slate-500">
         This browser stores the paper journal. Export backups regularly. A
-        suspended tab cannot monitor levels or observe every opportunity. Your{' '}
+        suspended tab cannot monitor levels or observe every opportunity. Your{" "}
         {legacyCount} older signal records and existing trade journal are
-        retained separately in{' '}
+        retained separately in{" "}
         <Link href="/analytics" className="underline">
           legacy analytics
         </Link>
@@ -844,27 +853,27 @@ function OpenPosition({
     exit: number,
     charges: number,
     reason: ExitReason,
-    at: string
+    at: string,
   ) => Promise<void>;
 }) {
-  const [exit, setExit] = useState(''),
+  const [exit, setExit] = useState(""),
     [charges, setCharges] = useState(String(p.estimatedCharges)),
-    [reason, setReason] = useState<ExitReason>('MANUAL'),
-    [time, setTime] = useState('');
+    [reason, setReason] = useState<ExitReason>("MANUAL"),
+    [time, setTime] = useState("");
   const fresh = now && !quoteProblem(quote, now),
     elapsed = now ? (now.getTime() - Date.parse(p.enteredAt)) / 60000 : 0;
   const level =
     fresh && quote?.bid
       ? quote.bid <= p.setup.stop
-        ? 'Stop level observed'
+        ? "Stop level observed"
         : quote.bid >= p.setup.target
-          ? 'Target level observed'
+          ? "Target level observed"
           : elapsed >= 30
-            ? '30-minute time exit due'
-            : 'Position open'
+            ? "30-minute time exit due"
+            : "Position open"
       : elapsed >= 30
-        ? '30-minute time exit due; feed unavailable'
-        : 'Feed unavailable — verify the position manually';
+        ? "30-minute time exit due; feed unavailable"
+        : "Feed unavailable — verify the position manually";
   return (
     <section className="rounded-2xl border border-amber-600/60 bg-amber-950/20 p-4">
       <h2 className="font-bold">Open paper position · {p.setup.symbol}</h2>
@@ -890,7 +899,7 @@ function OpenPosition({
       <button
         className="mt-2 text-xs text-teal-300 underline disabled:opacity-40"
         disabled={!fresh || !quote?.bid}
-        onClick={() => setExit(String(quote?.bid || ''))}
+        onClick={() => setExit(String(quote?.bid || ""))}
       >
         Use current bid
       </button>
@@ -925,7 +934,7 @@ function OpenPosition({
             Number(exit),
             Number(charges),
             reason,
-            time ? `${time}+05:30` : new Date().toISOString()
+            time ? `${time}+05:30` : new Date().toISOString(),
           )
         }
       >

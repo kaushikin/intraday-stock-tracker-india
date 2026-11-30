@@ -1,0 +1,109 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getAngelCandleData } from "@/lib/angel";
+import { getCashInstruments } from "@/lib/cashInstruments";
+import { completedSession, moveDay } from "@/lib/swingCalendar";
+import {
+  normalizeDaily,
+  dailyProblem,
+  type DailyBar,
+} from "@/lib/swingStrategy";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+const cache = new Map<string, { expires: number; bars: DailyBar[] }>();
+const pending = new Map<string, Promise<DailyBar[]>>();
+export async function POST(req: NextRequest) {
+  const signal = AbortSignal.any([req.signal, AbortSignal.timeout(45000)]);
+  try {
+    const body = await req.json();
+    if (
+      !Array.isArray(body.symbols) ||
+      !body.symbols.length ||
+      body.symbols.length > 3 ||
+      body.symbols.some(
+        (s: unknown) =>
+          typeof s !== "string" || !/^[A-Z0-9][A-Z0-9&.-]{0,29}$/.test(s),
+      )
+    )
+      return NextResponse.json(
+        { success: false, error: "Request one to three valid NSE symbols." },
+        { status: 400 },
+      );
+    const now = new Date(),
+      day = completedSession(now),
+      instruments = await getCashInstruments();
+    const candles: Record<string, DailyBar[]> = {},
+      errors: { symbol: string; error: string }[] = [],
+      ticks: Record<string, number> = {};
+    for (const [key, value] of cache)
+      if (value.expires <= Date.now()) cache.delete(key);
+    for (const symbol of new Set<string>(body.symbols)) {
+      const instrument = instruments[symbol];
+      try {
+        signal.throwIfAborted();
+        if (
+          !instrument ||
+          instrument.exchange !== "NSE" ||
+          symbol === "BANKNIFTY"
+        )
+          throw new Error("Unsupported NSE share/index.");
+        ticks[symbol] = instrument.tickSize;
+        const key = `${instrument.token}:${day}`;
+        let value = cache.get(key)?.bars;
+        if (!value) {
+          let job = pending.get(key);
+          if (!job) {
+            job = (async () => {
+              const response = await getAngelCandleData(
+                {
+                  exchange: "NSE",
+                  symboltoken: instrument.token,
+                  interval: "ONE_DAY",
+                  fromdate: `${moveDay(day, -350)} 00:00`,
+                  todate: `${day} 15:30`,
+                },
+                signal,
+              );
+              const bars = normalizeDaily(response.data, now),
+                issue = dailyProblem(bars, now);
+              if (issue) throw new Error(issue);
+              cache.set(key, { expires: Date.now() + 15 * 60000, bars });
+              return bars;
+            })();
+            pending.set(key, job);
+            void job.then(
+              () => pending.delete(key),
+              () => pending.delete(key),
+            );
+          }
+          value = await job;
+        }
+        candles[symbol] = value;
+      } catch (e) {
+        candles[symbol] = [];
+        errors.push({
+          symbol,
+          error: e instanceof Error ? e.message : "Daily feed failed.",
+        });
+      }
+    }
+    return NextResponse.json({
+      success: true,
+      day,
+      candles,
+      ticks,
+      errors,
+      checkedAt: new Date().toISOString(),
+      adjustments:
+        "Provider history: corporate actions must be verified against the broker chart before entry.",
+    });
+  } catch (e) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: e instanceof Error ? e.message : "Daily feed unavailable.",
+      },
+      { status: 503 },
+    );
+  }
+}

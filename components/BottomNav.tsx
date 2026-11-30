@@ -1,8 +1,8 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   BarChart3,
   Brain,
@@ -16,45 +16,48 @@ import {
   MoreHorizontal,
   X,
   ArrowUpRight,
-} from 'lucide-react';
+} from "lucide-react";
 
 const main = [
-  { href: '/dashboard', label: 'Home', icon: BarChart3 },
-  { href: '/market', label: 'Scan', icon: Globe2 },
-  { href: '/signals', label: 'Practice', icon: LineChart },
-  { href: '/trades', label: 'Trades', icon: BookOpen },
+  { href: "/dashboard", label: "Home", icon: BarChart3 },
+  { href: "/market", label: "Scan", icon: Globe2 },
+  { href: "/signals", label: "Practice", icon: LineChart },
+  { href: "/trades", label: "Trades", icon: BookOpen },
 ];
 const tools = [
-  { href: '/commodities', label: 'Commodities', icon: Globe2 },
-  { href: '/watchlist', label: 'Watchlist', icon: Eye },
-  { href: '/calculator', label: 'Calculator', icon: Calculator },
-  { href: '/analytics', label: 'Analytics', icon: PieChart },
-  { href: '/ai-summary', label: 'Discipline coach', icon: Brain },
-  { href: '/settings', label: 'Settings', icon: Settings },
+  { href: "/commodities", label: "Commodities", icon: Globe2 },
+  { href: "/watchlist", label: "Watchlist", icon: Eye },
+  { href: "/calculator", label: "Calculator", icon: Calculator },
+  { href: "/analytics", label: "Analytics", icon: PieChart },
+  { href: "/ai-summary", label: "Discipline coach", icon: Brain },
+  { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 export default function BottomNav() {
   const pathname = usePathname();
+  const active = (href: string) =>
+    pathname === href ||
+    (href === "/market" && pathname.startsWith("/market/"));
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [pathname]);
   useEffect(() => {
     if (!more) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === "Escape") {
         setMore(false);
-        document.getElementById('mobile-more-button')?.focus();
+        document.getElementById("mobile-more-button")?.focus();
       }
     };
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
   }, [more]);
   const links = (items: typeof main) =>
     items.map(({ href, label, icon: Icon }) => (
       <Link
         key={href}
         href={href}
-        aria-current={pathname === href ? 'page' : undefined}
-        className={`desk-nav-link ${pathname === href ? 'desk-nav-active' : ''}`}
+        aria-current={active(href) ? "page" : undefined}
+        className={`desk-nav-link ${active(href) ? "desk-nav-active" : ""}`}
         onClick={() => setMore(false)}
       >
         <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
@@ -91,7 +94,7 @@ export default function BottomNav() {
             className="block rounded-2xl border border-slate-700/60 bg-slate-800/40 p-4 text-sm"
           >
             <span className="flex items-center justify-between font-medium">
-              Practise the workflow{' '}
+              Practise the workflow{" "}
               <ArrowUpRight
                 className="h-4 w-4 text-teal-300"
                 aria-hidden="true"
@@ -116,7 +119,7 @@ export default function BottomNav() {
                 aria-label="Close tools"
                 onClick={() => {
                   setMore(false);
-                  document.getElementById('mobile-more-button')?.focus();
+                  document.getElementById("mobile-more-button")?.focus();
                 }}
                 className="rounded-lg p-3 text-slate-400"
               >
@@ -137,8 +140,8 @@ export default function BottomNav() {
               key={href}
               href={href}
               onClick={() => setMore(false)}
-              aria-current={pathname === href ? 'page' : undefined}
-              className={`flex min-h-[68px] flex-col items-center justify-center gap-1 text-[11px] font-medium ${pathname === href ? 'text-teal-300' : 'text-slate-400'}`}
+              aria-current={active(href) ? "page" : undefined}
+              className={`flex min-h-[68px] flex-col items-center justify-center gap-1 text-[11px] font-medium ${active(href) ? "text-teal-300" : "text-slate-400"}`}
             >
               <Icon className="h-5 w-5" aria-hidden="true" />
               {label}
@@ -150,7 +153,7 @@ export default function BottomNav() {
             aria-expanded={more}
             aria-controls="mobile-more-tools"
             onClick={() => setMore(!more)}
-            className={`flex min-h-[68px] flex-col items-center justify-center gap-1 text-[11px] font-medium ${more || tools.some((item) => item.href === pathname) ? 'text-teal-300' : 'text-slate-400'}`}
+            className={`flex min-h-[68px] flex-col items-center justify-center gap-1 text-[11px] font-medium ${more || tools.some((item) => item.href === pathname) ? "text-teal-300" : "text-slate-400"}`}
           >
             <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
             More
