@@ -111,7 +111,10 @@ test('scanner explains costs, scans all official members and leaves the saved st
   assert.match(el.textContent, /₹22.50/);
   await act(async () => button(el, 'Scan Nifty 50').click());
   assert.equal(requested.length, 50);
-  assert.match(el.textContent, /SBIN · fits estimated budget/);
+  assert.match(
+    el.querySelector('article[aria-label="SBIN scan result"]').textContent,
+    /Fits budget/
+  );
   assert.match(el.textContent, /Quantity 4/);
   assert.match(el.textContent, /not a trade approval/);
   assert.equal(localStorage.getItem('paper_trading_book_v1'), before.book);
@@ -122,7 +125,8 @@ test('scanner explains costs, scans all official members and leaves the saved st
     )
   );
   await change(el, 'Extra round-trip charges (₹)', '5');
-  assert.match(el.textContent, /Run a scan to evaluate/);
+  assert.match(el.textContent, /Last saved scan/);
+  assert.match(el.textContent, /Reference only/);
 });
 test('scanner removes shortlist eligibility as quotes age and preserves a no-candidate result', async (t) => {
   const oldInterval = window.setInterval;
@@ -255,4 +259,102 @@ test('failed rechecks retain context, block old eligibility, recover on retry an
   assert.match(el.textContent, /Shortlist · 1/);
   assert.doesNotMatch(el.textContent, /SBIN recheck failed/);
   assert.equal(JSON.stringify({ ...localStorage }), before);
+});
+
+test('all scanned shares are visible without opening an outer disclosure; search and filters explain empty results', async (t) => {
+  const el = await mount(t);
+  await act(async () => button(el, 'Scan Nifty 50').click());
+  const region = el.querySelector('#scanner-results');
+  assert.equal(region.closest('details'), null);
+  assert.equal(region.querySelectorAll('article').length, 50);
+  await act(async () => button(region, 'Fits budget (1)').click());
+  assert.equal(region.querySelectorAll('article').length, 1);
+  const search = region.querySelector('input[type="search"]');
+  await act(async () =>
+    Simulate.change(search, { target: { value: 'State Bank' } })
+  );
+  assert.equal(region.querySelectorAll('article').length, 1);
+  await act(async () =>
+    Simulate.change(search, { target: { value: 'missing-symbol' } })
+  );
+  assert.match(region.textContent, /No shares match/);
+  await act(async () => button(region, 'Show all results').click());
+  assert.equal(region.querySelectorAll('article').length, 50);
+  await act(async () => button(region, 'Needs fresh data (49)').click());
+  assert.equal(region.querySelectorAll('article').length, 49);
+  assert.ok(!region.querySelector('article[aria-label="SBIN scan result"]'));
+});
+
+test('a restored report is display-only and cannot restore a qualified paper entry', async (t) => {
+  const { SCANNER_REPORT_KEY } = require('../lib/scannerReport.ts');
+  const el = await mount(t);
+  await act(async () => button(el, 'Scan Nifty 50').click());
+  const report = JSON.parse(localStorage.getItem(SCANNER_REPORT_KEY));
+  assert.equal(report.rows.length, 50);
+  assert.equal(
+    report.rows.find((r) => r.symbol === 'SBIN').status,
+    'SHORTLIST'
+  );
+  assert.equal(report.quotes, undefined);
+  assert.equal(report.candles, undefined);
+  const restored = await mount(t);
+  assert.match(restored.textContent, /Last saved scan/);
+  assert.match(restored.textContent, /Reference only/);
+  assert.equal(
+    restored.querySelectorAll('#scanner-results article').length,
+    50
+  );
+  assert.equal(button(restored, 'Recheck SBIN'), undefined);
+  assert.equal(
+    [...restored.querySelectorAll('a')].some(
+      (a) => a.textContent === 'Review paper entry'
+    ),
+    false
+  );
+  assert.equal(button(restored, 'Export scan snapshot').disabled, true);
+});
+
+test('failed full rescans retain all earlier rows for reference and block their eligibility', async (t) => {
+  const el = await mount(t);
+  await act(async () => button(el, 'Scan Nifty 50').click());
+  await act(async () =>
+    el.querySelector('article[aria-label="SBIN scan result"] a').click()
+  );
+  assert.equal(button(el, 'Capture scanner comparison').disabled, false);
+  let reject;
+  feeds.loadScannerUniverse = () =>
+    new Promise((_resolve, fail) => (reject = fail));
+  await act(async () => button(el, 'Scan Nifty 50').click());
+  assert.equal(el.querySelectorAll('#scanner-results article').length, 50);
+  assert.match(el.textContent, /Shortlist · 0/);
+  await act(async () => reject(new Error('Membership service unavailable')));
+  assert.equal(el.querySelectorAll('#scanner-results article').length, 50);
+  assert.match(el.textContent, /Shortlist · 0/);
+  assert.match(el.textContent, /Latest full scan did not complete/);
+  assert.equal(button(el, 'Capture scanner comparison').disabled, true);
+  assert.match(
+    el.textContent,
+    /Recheck this share and wait for a complete current scan/
+  );
+});
+
+test('corrupt cached reports and unavailable browser storage do not block scanning or damage journals', async (t) => {
+  const { SCANNER_REPORT_KEY } = require('../lib/scannerReport.ts');
+  localStorage.setItem(SCANNER_REPORT_KEY, '{broken');
+  localStorage.setItem('watchlist', '["SBIN"]');
+  const el = await mount(t);
+  assert.match(el.textContent, /saved scan could not be read/);
+  const prototype = Object.getPrototypeOf(localStorage),
+    original = prototype.setItem;
+  prototype.setItem = function (key, value) {
+    if (key === SCANNER_REPORT_KEY)
+      throw new DOMException('Full', 'QuotaExceededError');
+    return original.call(this, key, value);
+  };
+  t.after(() => (prototype.setItem = original));
+  await act(async () => button(el, 'Scan Nifty 50').click());
+  assert.equal(el.querySelectorAll('#scanner-results article').length, 50);
+  assert.match(el.textContent, /browser could not save them/);
+  assert.equal(localStorage.getItem('watchlist'), '["SBIN"]');
+  assert.equal(localStorage.getItem(SCANNER_REPORT_KEY), '{broken');
 });
