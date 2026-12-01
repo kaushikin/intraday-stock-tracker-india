@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import AfternoonPaperLog from "@/components/AfternoonPaperLog";
+import { OutcomeJournalLink } from "@/components/OutcomeJournal";
 import ScanModeSwitch from "@/components/ScanModeSwitch";
 import ManualTradePlan from "@/components/ManualTradePlan";
 import { intradayPlanDetails } from "@/lib/planAssessment";
@@ -492,6 +492,7 @@ export default function IntradayWorkspace({
     return {
       ...row,
       time: row.exchangeTime,
+      levels: d?.plan,
       direction: c
         ? c.side
         : earlier
@@ -580,7 +581,7 @@ export default function IntradayWorkspace({
           </p>
         </div>
       </header>
-      <RadarPopup candidates={candidates} open={openManualPlan} />
+      {!selected && <RadarPopup candidates={candidates} open={openManualPlan} />}
       <div hidden={!!selected} className="space-y-4">
         <section id="scanner-run" className={card}>
           <h2 className="text-lg font-semibold">Scan the market</h2>
@@ -971,7 +972,7 @@ export default function IntradayWorkspace({
           </div>
         </details>
       )}
-      {mode === "AFTERNOON" && <AfternoonPaperLog />}
+      <OutcomeJournalLink mode={mode} />
       {mode === "AFTERNOON" && (
         <details className="scanner-card">
           <summary className="cursor-pointer text-sm">Feed connection</summary>

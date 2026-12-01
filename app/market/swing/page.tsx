@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import AutoScanControl from "@/components/AutoScanControl";
 import RadarResults from "@/components/RadarResults";
+import { OutcomeJournalLink } from "@/components/OutcomeJournal";
 import RadarPopup from "@/components/RadarPopup";
 import { useForegroundScan } from "@/hooks/useForegroundScan";
 import { radarCandidate } from "@/lib/stockRadar";
@@ -337,6 +338,7 @@ export default function SwingPage() {
       r.symbol,
     price: quotes[r.symbol]?.price || r.close,
     time: quotes[r.symbol]?.exchangeTime,
+    levels: r.reviewPlan,
     direction: candidates.some((c) => c.symbol === r.symbol)
       ? ("BUY" as const)
       : r.status === "DATA" ||
@@ -506,6 +508,7 @@ export default function SwingPage() {
   return (
     <div className="space-y-5 pb-12">
       <ScanModeSwitch mode="swing" />
+      <OutcomeJournalLink mode="SWING" />
       <header>
         <p className="text-xs text-teal-200">
           Paper research · delivery buys only
@@ -517,7 +520,7 @@ export default function SwingPage() {
           Scan → review the reason → check chart & delivery costs.
         </p>
       </header>
-      <RadarPopup candidates={candidates} open={choose} />
+      {!selected && <RadarPopup candidates={candidates} open={choose} />}
       {(error || journal.error) && (
         <p
           role="alert"

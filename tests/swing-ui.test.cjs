@@ -156,7 +156,7 @@ test("swing radar leads with current patterns, offers searchable remaining share
   await click(el, "Scan swing setups");
   assert.equal(scans(), 1);
   assert.equal(el.querySelectorAll("article").length, 1);
-  assert.match(el.querySelector("article").textContent, /Buy radar/);
+  assert.match(el.querySelector("article").textContent, /Buy candidate/);
   await click(el, "All shares 50");
   assert.equal(el.querySelectorAll("article").length, 8);
   await change(el, "Find a share", "TEST12");

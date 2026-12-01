@@ -59,8 +59,12 @@ export function parseAfternoonLog(raw: string | null): AfternoonRecord[] {
   }
   return rows;
 }
-export async function saveAfternoonPlan(record: AfternoonRecord) {
+export async function saveAfternoonPlan(
+  record: AfternoonRecord,
+  validate?: () => void,
+) {
   const save = () => {
+    validate?.();
     const rows = parseAfternoonLog(localStorage.getItem(AFTERNOON_LOG_KEY));
     if (rows.some((r) => r.id === record.id))
       return "This pattern is already in the paper log.";

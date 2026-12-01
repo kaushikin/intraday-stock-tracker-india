@@ -127,17 +127,22 @@ test("one scan separates a real Buy pattern from data issues; details open witho
   assert.equal(requested.length, 50);
   assert.match(
     el.querySelector('article[aria-label="SBIN scan result"]').textContent,
-    /Buy radar/,
+    /Buy candidate/,
   );
   assert.equal(el.querySelectorAll("#scanner-results article").length, 1);
   assert.match(el.textContent, /49 need fresh or usable data/);
   assert.ok(el.querySelector('[aria-label="New stock radar candidates"]'));
   await click(el, "View plan SBIN");
+  assert.equal(el.querySelector('[aria-label="New stock radar candidates"]'), null, 'candidate popup must not cover the review');
   const plan = el.querySelector('[aria-label="Manual plan for SBIN"]');
   assert.ok(plan.querySelector("svg"));
   assert.ok(el.querySelector("#scanner-results").closest("[hidden]"));
   await change(el, "Your quantity (shares)", "100");
-  assert.match(plan.textContent, /BUY SETUP/);
+  assert.equal(
+    plan.querySelector('[aria-label="Trade decision"] [role="status"]')
+      .textContent,
+    "Buy",
+  );
   assert.equal(localStorage.getItem("paper_trading_book_v1"), book);
   assert.equal(localStorage.getItem("watchlist"), '["SBIN"]');
   assert.equal(localStorage.getItem("scanner_paper_journal_v1"), null);
@@ -155,7 +160,7 @@ test("quote expiry removes current radar status and old saved reports never rest
   assert.match(el.textContent, /1 to review/);
   currentTime += 31000;
   await act(async () => ticks.forEach((fn) => fn()));
-  assert.match(el.textContent, /Buy radar · recheck/);
+  assert.match(el.textContent, /Wait · refresh quote/);
   assert.equal(el.querySelectorAll("#scanner-results article").length, 1);
   const restored = await mount(t);
   assert.match(restored.textContent, /Saved scan · reference only/);
@@ -368,11 +373,15 @@ test("short radar uses its own bearish strategy and exact chart levels; editing 
   await click(el, "Scan Nifty 50");
   await click(el, "Short 1");
   assert.equal(el.querySelectorAll("#scanner-results article").length, 1);
-  assert.match(el.querySelector("article").textContent, /Short radar/);
+  assert.match(el.querySelector("article").textContent, /Short candidate/);
   await click(el, "View plan SBIN");
   await change(el, "Your quantity (shares)", "100");
   const panel = el.querySelector('[aria-label="Manual plan for SBIN"]');
-  assert.match(panel.textContent, /SELL \/ SHORT SETUP/);
+  assert.equal(
+    panel.querySelector('[aria-label="Trade decision"] [role="status"]')
+      .textContent,
+    "Short",
+  );
   assert.match(
     panel.querySelector("svg title").textContent,
     /entry ₹197.79, stop ₹205.01, target ₹176.13/,
@@ -414,7 +423,7 @@ test("afternoon scan shows cost WAIT, saves only an explicit plan, deduplicates 
   assert.doesNotMatch(el.textContent, /Optional rule-based paper journal/);
   assert.ok(button(el, "Start auto"));
   await click(el, "Scan Nifty 50");
-  assert.match(el.textContent, /Buy radar/);
+  assert.match(el.textContent, /Buy candidate/);
   assert.ok(localStorage.getItem("scanner_afternoon_last_report_v1"));
   await click(el, "View plan SBIN");
   await change(el, "Your quantity (shares)", "10");

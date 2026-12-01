@@ -48,7 +48,7 @@ One notification per mode/symbol/direction/pattern candle is reserved in local b
 
 1. Observe the simplified flow with the user and measure time to find, explain, recheck and save one share. Resolve any remaining confusing label before adding features.
 2. Observe live data reliability during a valid entry session: time to complete a scan, fresh-bar coverage, provider failures, duplicate alerts, and false alerts. A simulated alert test proves mechanics, not live strategy profitability.
-3. Add a separate manually sized paper-plan journal only with explicit user direction. Capture intended versus observed prices and actual fees; never invent fills from a candle touching a level.
+3. Use the new outcome journal for explicitly observed paper entries, exits and charges. Never invent fills from a candle touching a level.
 4. Review a meaningful forward sample before tuning strategy rules. Initial 20–30 examples are workflow evidence, not proof of a reliable edge. Do not optimise and evaluate on the same small sample.
 5. Add verified event context and exposure summaries. Defer automatic order placement, more indicators, AI confidence percentages and paid feeds until a measured limitation justifies them.
 
@@ -140,3 +140,15 @@ Charges use the user's custom ₹65 combined brokerage plus estimated option tax
 232 automated tests and the production build passed. Four targeted UI tests also passed after the last stale-header/cooldown-label adjustment. On the actual connected phone, isolated synthetic CE and PE reviews showed the chart and charges, blocked a weak after-cost plan, saved two explicit paper plans and preserved them after reload. The 420-CSS-pixel viewport had no horizontal overflow. These tests establish workflow behaviour, not live trading accuracy. Production feed checks and device cleanup are recorded in the release report.
 
 The phone subsequently reconnected over wireless debugging. The earlier afternoon release's phone checks and preservation of existing records were completed separately; the disconnected-device paragraph above is a historical release-stage note.
+
+## Manual outcome journal and clear decisions — 2 December 2026
+
+The main review now leads with **Buy**, **Short** or **Wait**, one reason, entry/stop/target and the estimated net result for the user's chosen quantity. Why-checks, charts and full charge calculations are expandable. Scan rows remain candidates; they are not instructions to place an order. Data failures and stale quotes remain Wait with a refresh reason.
+
+**Save paper plan → Outcome journal → Record paper entry → Record paper exit** is the new manual workflow. Entry requires the observed price, user-chosen quantity and IST time. Exit requires the observed exit, explicit total round-trip charges, time and reason. A plan can instead be skipped with a reason. An open entry or closed result can be corrected; previous observations stay in correction history. Only closed records contribute to the net-result total. Buy and Short calculations use the correct direction and subtract charges exactly once; the old estimate/reserve is not charged again.
+
+Morning, Afternoon, Swing and CE/PE have separate filters and retained strategy identities. The existing afternoon/options PLANNED records are read without migrating or overwriting their originals. Existing rule-based research journals remain separate. All data is browser-local; export and validate a backup before changing devices or clearing browser storage. Restore merges identical records and refuses conflicting observations, corrupt data, impossible timestamps and invalid whole-lot option quantities. Storage failures preserve existing records. The size limit is 5 MB; a combined backup is validated before download.
+
+No automatic fills, partial-exit accounting, broker order, background stock scan or new paid service is introduced. The journal records the user's observations; it does not verify actual brokerage fills. Price gaps and execution differences can exceed the planned loss. The custom ₹65 brokerage estimate still needs reconciliation with the user's Angel contract note.
+
+Validation: 250 automated tests and the production build passed. The actual connected phone completed an isolated synthetic Buy plan, observed entry, entry correction, explicit exit and charges, and reload. ₹70 gross minus ₹90 total charges correctly showed a ₹20 loss. Blank charges were rejected; the 420-CSS-pixel screen had no horizontal overflow. Browser-native form validation and hiding the candidate popup during review were fixed after the first phone pass. Real user records were not used for test entries. Production and cleanup evidence is kept in the release report outside the repository.

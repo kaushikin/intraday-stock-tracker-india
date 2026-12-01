@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { displayTime } from "./DataStatusPanel";
+import { PlanLevels } from "./TradeDecisionCard";
 export type RadarRow = {
   symbol: string;
   name: string;
@@ -9,6 +10,7 @@ export type RadarRow = {
   direction: "BUY" | "SELL" | "WAIT" | "DATA";
   reason: string;
   needsRecheck?: boolean;
+  levels?: { entry: number; stop: number; target: number };
 };
 export default function RadarResults({
   rows,
@@ -39,10 +41,10 @@ export default function RadarResults({
     (r) => r.direction === "BUY" || r.direction === "SELL",
   );
   const labels = {
-    BUY: "Buy radar",
-    SELL: "Short radar",
-    WAIT: "Waiting",
-    DATA: "Recheck data",
+    BUY: "Buy candidate",
+    SELL: "Short candidate",
+    WAIT: "Wait",
+    DATA: "Wait · data needed",
   };
   const order = { BUY: 0, SELL: 0, WAIT: 1, DATA: 2 };
   const found = safe
@@ -176,10 +178,10 @@ export default function RadarResults({
                 <p className="mt-1 text-xs text-slate-400">{row.name}</p>
               </div>
               <span
-                className={`shrink-0 rounded-lg px-2 py-1 text-xs ${row.direction === "BUY" ? "bg-teal-950 text-teal-200" : row.direction === "SELL" ? "bg-rose-950 text-rose-200" : row.direction === "DATA" ? "bg-amber-950 text-amber-200" : "bg-slate-800 text-slate-300"}`}
+                className={`shrink-0 rounded-lg px-2 py-1 text-xs ${row.needsRecheck ? "bg-amber-950 text-amber-200" : row.direction === "BUY" ? "bg-teal-950 text-teal-200" : row.direction === "SELL" ? "bg-rose-950 text-rose-200" : row.direction === "DATA" ? "bg-amber-950 text-amber-200" : "bg-slate-800 text-slate-300"}`}
               >
                 {row.needsRecheck
-                  ? `${labels[row.direction]} · recheck`
+                  ? "Wait · refresh quote"
                   : labels[row.direction]}
               </span>
             </div>
@@ -188,6 +190,20 @@ export default function RadarResults({
                 ? "Saved reference. Recheck this share for current data and reasons."
                 : row.reason}
             </p>
+            {row.levels && (
+              <>
+                <PlanLevels {...row.levels} />
+                <p className="mt-2 text-xs text-slate-400">
+                  {saved ||
+                  row.direction === "WAIT" ||
+                  row.direction === "DATA" ||
+                  row.needsRecheck
+                    ? "Reference levels only · recheck before use."
+                    : "Candidate levels · review the trigger before entry."}{" "}
+                  Enter your quantity in the plan to see results after charges.
+                </p>
+              </>
+            )}
             {row.price !== undefined && (
               <p className="mt-2 text-xs text-slate-500">
                 Last fetched ₹{row.price.toFixed(2)}

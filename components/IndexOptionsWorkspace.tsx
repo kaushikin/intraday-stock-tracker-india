@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import ScanModeSwitch from "./ScanModeSwitch";
 import TradePlanChart from "./TradePlanChart";
+import TradeDecisionCard from "./TradeDecisionCard";
+import { OutcomeJournalLink } from "./OutcomeJournal";
 import {
   assessOption,
   optionQuoteIssue,
@@ -184,30 +186,6 @@ export default function IndexOptionsWorkspace() {
     try {
       setMessage(await saveOptionsPlan(snapshot, p));
       loadRecords();
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
-  function exportLog() {
-    try {
-      const rows = parseOptionsLog(localStorage.getItem(OPTIONS_LOG_KEY)),
-        url = URL.createObjectURL(
-          new Blob(
-            [
-              JSON.stringify(
-                { purpose: "paper-plans-not-fills", rows },
-                null,
-                2,
-              ),
-            ],
-            { type: "application/json" },
-          ),
-        );
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "ce-pe-paper-plans.json";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -449,31 +427,23 @@ export default function IndexOptionsWorkspace() {
           >
             {busy ? "Refreshing…" : "Refresh this contract"}
           </button>
-          <div
-            className={
-              "mt-4 rounded-xl border p-3 " +
-              (check?.ok
-                ? "border-teal-600 bg-teal-950"
-                : "border-amber-800 bg-amber-950/20")
+          <TradeDecisionCard
+            action={check?.ok ? "BUY" : "WAIT"}
+            optionKind={selected.contract.kind}
+            headline={
+              check?.ok
+                ? "Paper checks passed. Confirm your levels and event risk before saving."
+                : check?.reasons.slice(0, 2).join(" ") ||
+                  "Enter your premium levels and lots to review."
             }
-            role="status"
-          >
-            <h3 className="font-semibold">
-              {check?.ok ? "Paper checks passed" : "Wait"}
-            </h3>
-            {check?.ok ? (
-              <p className="mt-1 text-sm">
-                Review event risk and Angel availability before saving. No
-                probability of profit is claimed.
-              </p>
-            ) : (
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
-                {check?.reasons.map((r) => (
-                  <li key={r}>{r}</li>
-                ))}
-              </ul>
-            )}
-          </div>
+            entry={p.entry}
+            stop={p.stop}
+            target={p.target}
+            quantity={p.lots * selected.contract.lotSize}
+            netTarget={check?.math?.netTarget}
+            totalLoss={check?.math?.totalLoss}
+          />
+
           <details className="mt-4 text-sm">
             <summary className="cursor-pointer py-2 text-teal-200">
               Why this direction?
@@ -637,51 +607,19 @@ export default function IndexOptionsWorkspace() {
           </button>
         </section>
       )}
-      <details className={panel}>
-        <summary className="cursor-pointer font-semibold">
-          Options paper plans · {records.length}
-        </summary>
-        <p className="mt-3 text-sm text-slate-400">
-          Separate from stocks and swing. Planned records only; no fills or
-          profit are recorded automatically. Saved in this browser.
+      <section className={panel}>
+        <p className="font-semibold">Options paper plans · {records.length}</p>
+        <p className="mt-2 text-sm text-slate-400">
+          Record your observed entry, exit and total charges in the outcome
+          journal.
         </p>
         {storageError && (
           <p role="alert" className="mt-2 text-amber-200">
             {storageError}
           </p>
         )}
-        <button
-          className="mt-3 rounded-xl border border-slate-600 p-3 text-sm"
-          onClick={exportLog}
-        >
-          Export options plans
-        </button>
-        <ul className="mt-3 space-y-3">
-          {records
-            .slice(-10)
-            .reverse()
-            .map((r) => (
-              <li key={r.id} className="rounded-xl bg-slate-950 p-3 text-sm">
-                <strong>
-                  {r.contract.underlying} {r.contract.strike} {r.contract.kind}{" "}
-                  · Planned
-                </strong>
-                <p>
-                  {r.contract.expiry} · {r.inputs.lots} lot(s) ·{" "}
-                  {stamp(r.savedAt)}
-                </p>
-                <p>
-                  Premium entry {money(r.inputs.entry)} · Stop{" "}
-                  {money(r.inputs.stop)} · Target {money(r.inputs.target)}
-                </p>
-                <p>
-                  Estimated net target {money(r.netTarget)} · Planned loss{" "}
-                  {money(r.totalLoss)}
-                </p>
-              </li>
-            ))}
-        </ul>
-      </details>
+        <OutcomeJournalLink mode="OPTIONS" />
+      </section>
     </div>
   );
 }

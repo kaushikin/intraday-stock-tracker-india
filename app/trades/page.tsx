@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { OutcomeJournalLink } from '@/components/OutcomeJournal';
 import { useApp, type Trade } from '@/contexts/AppContext';
 import TradeRulesAlert from '@/components/TradeRulesAlert';
 import TradeFormModal from '@/components/TradeFormModal';
@@ -314,6 +315,7 @@ export default function TradesPage() {
 
   return (
     <div className="space-y-8">
+      <OutcomeJournalLink/>
       <div className="flex justify-between items-end gap-4">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Trade Journal</h1>

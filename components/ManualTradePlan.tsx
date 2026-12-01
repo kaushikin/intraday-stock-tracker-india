@@ -1,5 +1,7 @@
 "use client";
-import { saveAfternoonPlan } from "@/lib/afternoonPaperLog";
+import { saveCashOutcomePlan } from "@/lib/outcomeJournal";
+import { OutcomeJournalLink } from "./OutcomeJournal";
+import TradeDecisionCard from "./TradeDecisionCard";
 import { useState } from "react";
 import type { CandleData, PriceData } from "@/contexts/AppContext";
 import TradePlanChart from "./TradePlanChart";
@@ -79,25 +81,43 @@ export default function ManualTradePlan({
       className="mt-4 rounded-xl border border-teal-800 bg-teal-950/20 p-4"
     >
       <h3 className="text-lg font-semibold">Your trade plan · {plan.symbol}</h3>
-      <div
-        className={`mt-3 rounded-xl border p-3 ${decision.pass ? "border-teal-700 bg-teal-950/40" : "border-amber-900 bg-amber-950/20"}`}
-      >
-        <p className="font-semibold" role="status">
-          {decision.action}
-        </p>
-        <p className="mt-1 text-sm text-slate-300">
-          {short
-            ? "Direction: Sell/short first → buy back to exit."
-            : "Direction: Buy first → sell to exit."}
-        </p>
-        <p className="mt-2 text-xs text-slate-300">{decision.headline}</p>
-        {short && (
-          <p className="mt-2 text-xs text-amber-200">
-            New short strategy · paper research only. Close the short the same
-            day; confirm the broker permits it. No broker order is created here.
-          </p>
-        )}
-      </div>
+      <label className="mt-4 block text-sm font-semibold">
+        Your quantity (shares)
+        <input
+          className={input}
+          type="number"
+          min={1}
+          step={1}
+          value={values.quantity}
+          onChange={(e) =>
+            setValues((v) => ({ ...v, quantity: e.target.value }))
+          }
+        />
+      </label>
+      <TradeDecisionCard
+        action={
+          decision.pass
+            ? short
+              ? "SELL"
+              : "BUY"
+            : decision.action === "RECHECK DATA"
+              ? "DATA"
+              : "WAIT"
+        }
+        headline={decision.headline}
+        entry={Number(values.entry)}
+        stop={Number(values.stop)}
+        target={Number(values.target)}
+        netTarget={result?.netReward}
+        totalLoss={result?.totalLoss}
+        quantity={Number(values.quantity)}
+      />
+      <p className="mt-2 text-xs text-slate-400">
+        {short
+          ? "Short = sell first, buy back to exit on the same day. Confirm broker availability."
+          : "Buy first, sell to exit."}{" "}
+        Paper review only.
+      </p>
       <p className="mt-3 text-xs text-slate-400">
         Chart:{" "}
         {new Date(plan.asOf).toLocaleString("en-IN", {
@@ -107,7 +127,7 @@ export default function ManualTradePlan({
       </p>
       <details className="mt-3 rounded-xl border border-slate-700 p-3">
         <summary className="cursor-pointer text-sm text-teal-200">
-          Why Buy, Sell or Wait?
+          Why Buy, Short or Wait?
         </summary>
         <p className="mt-2 text-xs text-slate-400">{plan.basis}</p>
         {quote?.exchangeTime && (
@@ -140,26 +160,18 @@ export default function ManualTradePlan({
           your entered prices, not assumed fills.
         </p>
       </details>
-      <TradePlanChart
-        plan={plan}
-        candles={candles}
-        entry={Number(values.entry)}
-        stop={Number(values.stop)}
-        target={Number(values.target)}
-      />
-      <label className="mt-4 block text-sm font-semibold">
-        Your quantity (shares)
-        <input
-          className={input}
-          type="number"
-          min={1}
-          step={1}
-          value={values.quantity}
-          onChange={(e) =>
-            setValues((v) => ({ ...v, quantity: e.target.value }))
-          }
+      <details className="mt-3 rounded-xl border border-slate-700 p-3">
+        <summary className="cursor-pointer text-sm text-teal-200">
+          Chart with entry, stop &amp; target
+        </summary>
+        <TradePlanChart
+          plan={plan}
+          candles={candles}
+          entry={Number(values.entry)}
+          stop={Number(values.stop)}
+          target={Number(values.target)}
         />
-      </label>
+      </details>
       <details className="mt-3 rounded-xl border border-slate-700 p-3">
         <summary className="cursor-pointer text-sm text-teal-200">
           Edit prices & charges · brokerage ₹{values.brokerage}
@@ -222,7 +234,10 @@ export default function ManualTradePlan({
         </p>
       )}
       {result && (
-        <>
+        <details className="mt-3 rounded-xl border border-slate-700 p-3">
+          <summary className="cursor-pointer text-sm text-teal-200">
+            Full cost calculation
+          </summary>
           <div
             role="status"
             className="mt-4 rounded-xl border border-amber-800/60 p-3 text-sm"
@@ -316,43 +331,25 @@ export default function ManualTradePlan({
               separately above.
             </p>
           </details>
-        </>
+        </details>
       )}
-      {plan.mode === "AFTERNOON" && (
+      {
         <div className="mt-4">
           <button
             className="scanner-primary disabled:opacity-50"
             disabled={!decision.pass || !result}
             onClick={async () => {
               try {
-                const at = new Date();
-                if (
-                  !assessPlan(
-                    plan,
-                    evidence,
-                    quote,
-                    at,
-                    Number(values.quantity),
-                    result?.netReward,
-                    referenceOnly,
-                    modified,
-                    result?.totalLoss,
-                  ).pass
-                ) {
-                  setPaperMessage(
-                    "The setup needs a fresh recheck before saving a paper plan.",
-                  );
-                  return;
-                }
                 setPaperMessage(
-                  await saveAfternoonPlan({
-                    id: `${plan.symbol}:${plan.side || "BUY"}:${plan.asOf}`,
-                    status: "PLANNED",
-                    savedAt: at.toISOString(),
+                  await saveCashOutcomePlan({
                     plan,
                     quantity: Number(values.quantity),
                     brokerage: Number(values.brokerage),
                     reserve: Number(values.reserve),
+                    evidence,
+                    quote,
+                    referenceOnly,
+                    modified,
                   }),
                 );
               } catch (e) {
@@ -375,7 +372,8 @@ export default function ManualTradePlan({
             </p>
           )}
         </div>
-      )}
+      }
+      <OutcomeJournalLink mode={plan.mode} />
       <p className="mt-4 text-xs text-slate-400">
         This calculator sends no order or automatic paper entry. Gaps and
         execution can increase actual loss. Quantity and loss planning are
