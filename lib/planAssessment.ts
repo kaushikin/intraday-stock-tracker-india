@@ -1,5 +1,13 @@
+import { cashDataProblem } from "./reviewDataStatus";
+import { exchangeTimestamp } from "./strictTime";
 import type { CandleData, PriceData } from "@/contexts/AppContext";
-import { completedCandles, quoteProblem } from "./marketDataQuality";
+import {
+  completedCandles,
+  candleProblem,
+  BAR_MS,
+  BAR_PUBLICATION_GRACE_MS,
+  validateCandles,
+} from "./marketDataQuality";
 import { findScanner3RSetup, findAfternoonSetup } from "./paperStrategy";
 import { findIntradayShortSetup, trendDirection } from "./intradayShort";
 import { intradayReferencePlan, type ManualTradePlan } from "./manualTradePlan";
@@ -18,6 +26,8 @@ export type PlanEvidence = {
   reasons: string[];
   passed: string[];
   checkedAt: string;
+  dataProblem?: string;
+  candleTime?: string;
   expiresAt?: string;
   validOn?: string;
 };
@@ -30,6 +40,11 @@ export function intradayPlanDetails(
   errors: string[] = [],
   mode: IntradayMode = "INTRADAY",
 ) {
+  errors = [
+    ...errors,
+    ...validateCandles(raw, at).errors,
+    ...validateCandles(indexRaw, at).errors.map((e) => "NIFTY: " + e),
+  ];
   const candles = completedCandles(raw, at),
     index = completedCandles(indexRaw, at);
   const buy = (mode === "AFTERNOON" ? findAfternoonSetup : findScanner3RSetup)(
@@ -67,6 +82,13 @@ export function intradayPlanDetails(
   const evidence: PlanEvidence = {
     qualified: !!found,
     checkedAt: at.toISOString(),
+    candleTime: candles.at(-1)?.time,
+    dataProblem:
+      errors[0] ||
+      candleProblem(raw, at, 300) ||
+      (candleProblem(indexRaw, at, 300)
+        ? "NIFTY: " + candleProblem(indexRaw, at, 300)
+        : undefined),
     reasons: errors.length
       ? errors
       : found
@@ -100,8 +122,42 @@ export function swingEvidence(
     reasons: result.setup ? [] : result.reasons,
     passed: result.passed,
     checkedAt,
+    candleTime: result.chart?.at(-1)?.time,
+    dataProblem:
+      result.status === "DATA"
+        ? result.reasons.join(" ") || "Daily history missing."
+        : undefined,
     validOn: result.setup?.validOn,
   };
+}
+export function planDataProblem(
+  plan: ManualTradePlan,
+  evidence: PlanEvidence | undefined,
+  quote: PriceData | undefined,
+  now: Date,
+  referenceOnly = false,
+): string | null {
+  const quoteIssue = cashDataProblem(quote, now, referenceOnly);
+  if (quoteIssue) return quoteIssue;
+  if (!evidence) return "Chart review missing. Recheck data.";
+  if (evidence.dataProblem) return evidence.dataProblem;
+  const stamp = exchangeTimestamp(evidence.candleTime || plan.asOf);
+  if (!stamp) return "Completed candle timestamp invalid.";
+  try {
+    if (plan.mode === "SWING") {
+      if (istDateKey(new Date(stamp)) !== completedSession(now))
+        return "Daily candle is stale. Recheck the latest completed session.";
+    } else if (
+      istDateKey(new Date(stamp)) !== istDateKey(now) ||
+      now.getTime() - Date.parse(stamp) - BAR_MS >=
+        BAR_MS + BAR_PUBLICATION_GRACE_MS
+    ) {
+      return "Latest completed candle is stale. Recheck data.";
+    }
+  } catch (e) {
+    return (e as Error).message;
+  }
+  return null;
 }
 export type PlanCheck = { label: string; ok: boolean; detail: string };
 export function assessPlan(
@@ -130,7 +186,7 @@ export function assessPlan(
       ? `${intradayHours(plan.mode)} IST, same-day paper research.`
       : "Regular session before 15:20 IST.",
   );
-  const problem = quoteProblem(quote, now);
+  const problem = planDataProblem(plan, evidence, quote, now, referenceOnly);
   check(
     "Fresh quote",
     !problem && !referenceOnly,
@@ -153,8 +209,9 @@ export function assessPlan(
     valid =
       plan.mode !== "SWING"
         ? !!evidence?.expiresAt &&
-          Date.parse(plan.asOf) <= now.getTime() &&
-          now.getTime() < Date.parse(evidence.expiresAt) &&
+          Date.parse(exchangeTimestamp(plan.asOf) || "") <= now.getTime() &&
+          now.getTime() <
+            Date.parse(exchangeTimestamp(evidence.expiresAt) || "") &&
           istDateKey(new Date(plan.asOf)) === istDateKey(now)
         : !!evidence?.validOn &&
           evidence.validOn === istDateKey(now) &&
@@ -172,7 +229,7 @@ export function assessPlan(
   check(
     "Instrument",
     quote?.instrumentAsOf === istDateKey(now) && quote?.tickSize === plan.tick,
-    "Today’s verified instrument and tick size must match the plan.",
+    "Today’s provider instrument and tick size must match the plan; fetch date is not independent exchange verification.",
   );
   const bid = quote?.bid || 0,
     ask = quote?.ask || 0,

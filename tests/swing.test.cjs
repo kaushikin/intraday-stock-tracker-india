@@ -76,8 +76,12 @@ test("daily sessions skip holidays/weekends, exclude unfinished daily bars, and 
     ),
     /missing sessions/,
   );
+  assert.equal(
+    s.normalizeDaily([...bars, bars.at(-1)], f.now).length,
+    bars.length,
+  );
   assert.throws(
-    () => s.normalizeDaily([...bars, bars.at(-1)], f.now),
+    () => s.normalizeDaily([...bars, { ...bars.at(-1), volume: 99999 }], f.now),
     /duplicate/,
   );
   assert.throws(

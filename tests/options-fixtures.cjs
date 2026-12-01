@@ -23,16 +23,14 @@ const bars = (down = false) =>
     };
   });
 const premiumBars = () =>
-  times
-    .slice(-40)
-    .map((time, i) => ({
-      time,
-      open: 97 + i * 0.05,
-      high: 100,
-      low: 96,
-      close: 98 + i * 0.05,
-      volume: 100,
-    }));
+  times.slice(-40).map((time, i) => ({
+    time,
+    open: 97 + i * 0.05,
+    high: 100,
+    low: 96,
+    close: 98 + i * 0.05,
+    volume: 100,
+  }));
 const contract = (kind = "CE", underlying = "NIFTY") => ({
   underlying,
   kind,
@@ -45,6 +43,7 @@ const contract = (kind = "CE", underlying = "NIFTY") => ({
   tick: 0.05,
   freezeUnits: underlying === "NIFTY" ? 1801 : 601,
   asOf: "2026-12-02",
+  master: require("./data-provenance-fixture.cjs").master(now.toISOString()),
 });
 const quote = () => ({
   price: 99.95,
@@ -65,6 +64,13 @@ const snapshot = (kind = "CE", underlying = "NIFTY") => {
     underlying,
     checkedAt: now.toISOString(),
     spot: c.strike,
+    indexCandles: bars(kind === "PE"),
+    spotQuote: {
+      ...require("../lib/quoteIdentity.ts").INDEX_IDENTITIES[underlying],
+      price: c.strike,
+      feedTime: now.toISOString(),
+      receivedAt: now.toISOString(),
+    },
     bias: { side: kind, asOf: times.at(-1), reason: "Synthetic aligned trend" },
     expiries: [c.expiry],
     expiry: c.expiry,

@@ -1,8 +1,21 @@
+import { downloadMaster } from "./masterDownload";
+import {
+  exactQuote,
+  INDEX_IDENTITIES,
+  spotProblem,
+  type SpotQuote,
+} from "./quoteIdentity";
 // Server-only option reads. Exact contracts are resolved from today's master, not client tokens.
 import { getAngelCandleData, getAngelMarketData } from "./angel";
 import { INSTRUMENTS } from "./instruments";
 import { istDateKey } from "./marketHours";
-import { completedCandles, exchangeTimestamp } from "./marketDataQuality";
+import {
+  completedCandles,
+  exchangeTimestamp,
+  validateCandles,
+  brokerCandles,
+  candleRange,
+} from "./marketDataQuality";
 import type { CandleData } from "@/contexts/AppContext";
 import {
   nearbyOptions,
@@ -16,19 +29,19 @@ import {
 const MASTER =
   "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json";
 let master: { day: string; rows: IndexOption[] } | undefined;
-let pending: Promise<IndexOption[]> | undefined;
+let pending: { day: string; promise: Promise<IndexOption[]> } | undefined;
 export async function getIndexOptions() {
   const day = istDateKey();
   if (master?.day === day) return master.rows;
-  if (pending) return pending;
-  pending = (async () => {
-    const r = await fetch(MASTER, {
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!r.ok) throw Error("Option master unavailable.");
-    const rows = parseIndexOptions(await r.json(), day);
+  if (pending?.day === day) return pending.promise;
+  const promise = (async () => {
+    const { rows: raw, provenance } = await downloadMaster(MASTER);
+    if (istDateKey() !== day)
+      throw Error("Master refresh crossed an IST day. Recheck.");
+    const rows = parseIndexOptions(raw, day).map((c) => ({
+      ...c,
+      master: provenance,
+    }));
     if (
       !rows.some((c) => c.underlying === "NIFTY") ||
       !rows.some((c) => c.underlying === "BANKNIFTY")
@@ -37,10 +50,11 @@ export async function getIndexOptions() {
     master = { day, rows };
     return rows;
   })();
+  pending = { day, promise };
   try {
-    return await pending;
+    return await promise;
   } finally {
-    pending = undefined;
+    if (pending?.promise === promise) pending = undefined;
   }
 }
 const candleCache = new Map<string, { bucket: number; bars: CandleData[] }>();
@@ -65,22 +79,13 @@ async function bars(
       exchange,
       symboltoken: token,
       interval: "FIVE_MINUTE",
-      fromdate: angelTime(new Date(now.getTime() - 14 * 86400000)),
-      todate: angelTime(now),
+      ...candleRange(now),
     },
     signal,
   );
-  const values: CandleData[] = r.data
-    .filter((a: unknown) => Array.isArray(a) && a.length >= 6)
-    .map((a: any[]) => ({
-      time: exchangeTimestamp(a[0]) || "",
-      open: Number(a[1]),
-      high: Number(a[2]),
-      low: Number(a[3]),
-      close: Number(a[4]),
-      volume: Number(a[5]),
-    }));
-  const clean = completedCandles(values, now);
+  const quality = validateCandles(brokerCandles(r.data), new Date());
+  if (quality.errors.length) throw Error(quality.errors.join(" "));
+  const clean = quality.bars;
   if (candleCache.size >= 50)
     candleCache.delete(candleCache.keys().next().value!);
   candleCache.set(key, { bucket, bars: clean });
@@ -99,18 +104,19 @@ export async function readIndexOptions(
     { NSE: [instrument.token] },
     signal,
   );
-  const spotRows =
-    spotPayload?.data?.fetched?.filter(
-      (r: any) =>
-        r.exchange === "NSE" && String(r.symbolToken) === instrument.token,
-    ) || [];
-  if (
-    spotRows.length !== 1 ||
-    !Number.isFinite(Number(spotRows[0].ltp)) ||
-    Number(spotRows[0].ltp) <= 0
-  )
-    throw Error("Index quote missing.");
-  const spot = Number(spotRows[0].ltp),
+  const row = exactQuote(spotPayload, INDEX_IDENTITIES[index]);
+  const spotQuote: SpotQuote = {
+    ...INDEX_IDENTITIES[index],
+    price: Number(row.ltp),
+    feedTime: exchangeTimestamp(row.exchFeedTime),
+    receivedAt: new Date().toISOString(),
+    ...(row.exchFeedTime && !exchangeTimestamp(row.exchFeedTime)
+      ? { error: "Underlying exchange timestamp invalid." }
+      : {}),
+  };
+  if (!Number.isFinite(spotQuote.price) || spotQuote.price <= 0)
+    throw Error("Index price invalid.");
+  const spot = spotQuote.price,
     today = istDateKey(),
     near = nearbyOptions(contracts, index, spot, today, expiry);
   const selected = symbol
@@ -138,22 +144,17 @@ export async function readIndexOptions(
     : undefined;
   const now = new Date(),
     bias = optionIndexBias(indexBars, now);
-  const spotFeed = Date.parse(
-    exchangeTimestamp(spotRows[0].exchFeedTime) || "",
-  );
-  if (
-    !Number.isFinite(spotFeed) ||
-    now.getTime() - spotFeed > 30000 ||
-    spotFeed > now.getTime() + 5000
-  ) {
+  const spotIssue = spotProblem(spotQuote, index, now);
+  if (spotIssue) {
     bias.side = "WAIT";
-    bias.reason =
-      "Index quote is stale or its timestamp is unavailable. Refresh during the paper window.";
+    bias.reason = spotIssue;
   }
   return {
     underlying: index,
     checkedAt: now.toISOString(),
     spot,
+    spotQuote,
+    indexCandles: indexBars,
     bias,
     expiries: near.expiries,
     expiry: near.expiry,

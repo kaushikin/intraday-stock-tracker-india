@@ -1,121 +1,174 @@
-import type { CandleData, PriceData } from '@/contexts/AppContext';
-import { getISTMinutes, istDateKey, isTradingDayIST } from './marketHours';
+import type { CandleData, PriceData } from "@/contexts/AppContext";
+import { getISTMinutes, istDateKey, isTradingDayIST } from "./marketHours";
 
 export const BAR_MS = 5 * 60_000;
 export const MAX_QUOTE_AGE_MS = 30_000;
 export const BAR_PUBLICATION_GRACE_MS = 30_000;
 
-// Do not interpret timezone-less provider timestamps in the browser's local zone.
-export function exchangeTimestamp(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  let input = value.trim();
-  const named = /^(\d{2})-([A-Za-z]{3})-(\d{4}) (\d{2}:\d{2}:\d{2})$/.exec(
-    input
-  );
-  if (named) {
-    const month = [
-      'jan',
-      'feb',
-      'mar',
-      'apr',
-      'may',
-      'jun',
-      'jul',
-      'aug',
-      'sep',
-      'oct',
-      'nov',
-      'dec',
-    ].indexOf(named[2].toLowerCase());
-    if (month < 0) return undefined;
-    input = `${named[3]}-${String(month + 1).padStart(2, '0')}-${named[1]}T${named[4]}+05:30`;
-  } else if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(input)) {
-    input = input.replace(' ', 'T') + '+05:30';
-  } else if (!/^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:?\d{2})$/.test(input)) {
-    return undefined;
-  }
-  const parsed = Date.parse(input);
-  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : undefined;
-}
+export { exchangeTimestamp } from "./strictTime";
+import { exchangeTimestamp, timestampProblem } from "./strictTime";
+import { adjacentSession } from "./tradingCalendar";
 
-export function completedCandles(
-  raw: CandleData[],
+export type CandleQuality = {
+  bars: CandleData[];
+  errors: string[];
+  excludedForming: number;
+};
+export function validateCandles(
+  raw: unknown,
   now = new Date(),
-  intervalMinutes = 5
-): CandleData[] {
-  const byTime = new Map<number, CandleData>();
+  intervalMinutes = 5,
+): CandleQuality {
+  const byTime = new Map<number, CandleData>(),
+    errors = new Set<string>();
+  let excludedForming = 0;
+  if (!Array.isArray(raw))
+    return {
+      bars: [],
+      errors: ["Candle response is not an array."],
+      excludedForming,
+    };
   for (const candle of raw) {
-    const stamp = exchangeTimestamp(candle.time);
-    if (!stamp) continue;
-    const time = Date.parse(stamp);
-    const minutes = getISTMinutes(new Date(time));
+    const stamp = exchangeTimestamp(candle?.time);
+    if (!stamp) {
+      errors.add("Invalid candle timestamp.");
+      continue;
+    }
+    const time = Date.parse(stamp),
+      date = new Date(time),
+      minutes = getISTMinutes(date);
     if (
-      !isTradingDayIST(new Date(time)) ||
+      !isTradingDayIST(date) ||
       minutes < 555 ||
       minutes + intervalMinutes > 930 ||
-      (minutes - 555) % intervalMinutes !== 0
-    )
+      (minutes - 555) % intervalMinutes !== 0 ||
+      date.getUTCSeconds() ||
+      date.getUTCMilliseconds()
+    ) {
+      errors.add("Candle outside a verified regular interval/session.");
       continue;
-    if (time + intervalMinutes * 60_000 > now.getTime()) continue;
+    }
+    if (time > now.getTime() + 5000) {
+      errors.add("Candle timestamp is in the future.");
+      continue;
+    }
+    if (time + intervalMinutes * 60000 > now.getTime()) {
+      excludedForming++;
+      continue;
+    }
     const { open, high, low, close, volume } = candle;
     if (
       ![open, high, low, close, volume].every(Number.isFinite) ||
       Math.min(open, high, low, close) <= 0 ||
-      volume < 0
-    )
+      volume < 0 ||
+      high < Math.max(open, close, low) ||
+      low > Math.min(open, close, high)
+    ) {
+      errors.add("Invalid completed candle OHLC/volume.");
       continue;
-    if (high < Math.max(open, close, low) || low > Math.min(open, close, high))
-      continue;
-    byTime.set(time, { ...candle, time: stamp });
+    }
+    const value = { time: stamp, open, high, low, close, volume },
+      previous = byTime.get(time);
+    if (previous && JSON.stringify(previous) !== JSON.stringify(value))
+      errors.add("Conflicting duplicate completed candle.");
+    else byTime.set(time, value);
   }
-  return [...byTime.entries()].sort(([a], [b]) => a - b).map(([, c]) => c);
+  const bars = [...byTime.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([, c]) => c);
+  for (let i = 1; i < bars.length; i++)
+    if (Math.abs(bars[i].open / bars[i - 1].close - 1) > 0.25)
+      errors.add(
+        "Unexplained price discontinuity; verify corporate actions before reviewing.",
+      );
+  return { bars, errors: [...errors], excludedForming };
 }
-
+// Compatibility callers fail closed; API consumers receive explicit errors via validateCandles.
+export function completedCandles(
+  raw: CandleData[],
+  now = new Date(),
+  intervalMinutes = 5,
+): CandleData[] {
+  const q = validateCandles(raw, now, intervalMinutes);
+  return q.errors.length ? [] : q.bars;
+}
 export function candleProblem(
   candles: CandleData[],
   now = new Date(),
-  minimum = 150
+  minimum = 150,
 ): string | null {
-  if (candles.length < minimum)
-    return `Need ${minimum} completed bars for indicator warm-up (${candles.length} available).`;
-  const latest = candles[candles.length - 1];
+  const q = validateCandles(candles, now);
+  if (q.errors.length) return q.errors.join(" ");
+  if (q.bars.length < minimum)
+    return `Need ${minimum} completed bars for indicator warm-up (${q.bars.length} available).`;
+  const bars = q.bars,
+    latest = bars[bars.length - 1];
   if (istDateKey(new Date(latest.time)) !== istDateKey(now))
-    return 'Candle data belongs to an earlier session.';
-  const closeTime = Date.parse(latest.time) + BAR_MS;
-  if (now.getTime() - closeTime >= BAR_MS + BAR_PUBLICATION_GRACE_MS)
-    return 'Latest completed candle is stale.';
-  const recent = candles.slice(-3);
+    return "Candle data belongs to an earlier session.";
   if (
-    recent.some(
-      (c, i) =>
-        i > 0 && Date.parse(c.time) - Date.parse(recent[i - 1].time) !== BAR_MS
-    )
+    now.getTime() - Date.parse(latest.time) - BAR_MS >=
+    BAR_MS + BAR_PUBLICATION_GRACE_MS
   )
-    return 'Recent candle sequence has missing bars.';
+    return "Latest completed candle is stale.";
+  // Check all supplied indicator history, including overnight and holiday transitions.
+  for (let i = 1; i < bars.length; i++) {
+    const prev = new Date(bars[i - 1].time);
+    let expected = prev.getTime() + BAR_MS;
+    if (getISTMinutes(prev) === 925) {
+      try {
+        expected = Date.parse(
+          adjacentSession(istDateKey(prev), 1) + "T09:15:00+05:30",
+        );
+      } catch (e) {
+        return (e as Error).message;
+      }
+    }
+    if (Date.parse(bars[i].time) !== expected)
+      return "Required indicator history has missing bars across verified sessions.";
+  }
   return null;
 }
-
 export function quoteProblem(
   quote?: PriceData,
-  now = new Date()
+  now = new Date(),
 ): string | null {
   if (!quote || !Number.isFinite(quote.price) || quote.price <= 0)
-    return 'Quote unavailable.';
-  // Receipt time alone cannot establish that exchange data is current.
-  const feed = Date.parse(quote.exchangeTime || '');
-  const received = Date.parse(quote.lastUpdated || '');
-  if (![feed, received].every(Number.isFinite))
-    return 'Exchange quote timestamp unavailable.';
-  if (
-    now.getTime() - feed > MAX_QUOTE_AGE_MS ||
-    now.getTime() - received > MAX_QUOTE_AGE_MS ||
-    feed > now.getTime() + 5000 ||
-    received > now.getTime() + 5000
-  )
-    return 'Quote is stale or its clock is invalid.';
-  if (istDateKey(new Date(feed)) !== istDateKey(now))
-    return 'Quote belongs to an earlier session.';
-  return null;
+    return "Quote unavailable.";
+  if (quote.qualityErrors?.length) return quote.qualityErrors.join(" ");
+  return (
+    timestampProblem(quote.exchangeTime, "Exchange quote", now) ||
+    timestampProblem(quote.lastUpdated, "Server receipt", now)
+  );
+}
+export function brokerCandles(raw: unknown): CandleData[] {
+  // Keep malformed rows for the validator; never filter them into an apparently clean series.
+  if (!Array.isArray(raw)) throw Error("Candle response is not an array.");
+  return raw.map((r) => ({
+    time: r?.[0],
+    open: r?.[1] == null ? NaN : Number(r[1]),
+    high: r?.[2] == null ? NaN : Number(r[2]),
+    low: r?.[3] == null ? NaN : Number(r[3]),
+    close: r?.[4] == null ? NaN : Number(r[4]),
+    volume: r?.[5] == null ? NaN : Number(r[5]),
+  }));
+}
+export function candleRange(now = new Date(), sessions = 7) {
+  let day = istDateKey(now);
+  if (!isTradingDayIST(now) || getISTMinutes(now) < 555)
+    day = adjacentSession(day, -1);
+  let from = day;
+  for (let i = 1; i < sessions; i++) from = adjacentSession(from, -1);
+  return {
+    fromdate: from + " 09:15",
+    todate:
+      day === istDateKey(now) && getISTMinutes(now) < 930
+        ? day +
+          " " +
+          String(Math.floor(getISTMinutes(now) / 60)).padStart(2, "0") +
+          ":" +
+          String(getISTMinutes(now) % 60).padStart(2, "0")
+        : day + " 15:30",
+  };
 }
 
 export function aggregate15Minutes(candles: CandleData[]): CandleData[] {

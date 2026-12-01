@@ -1,4 +1,6 @@
 "use client";
+import ReviewDataStatus from "@/components/ReviewDataStatus";
+import { cashDataProblem } from "@/lib/reviewDataStatus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import AutoScanControl from "@/components/AutoScanControl";
 import RadarResults from "@/components/RadarResults";
@@ -215,15 +217,22 @@ export default function SwingPage() {
       );
     }
     const hide = () => {
-      if (document.hidden) {
+      setClock(new Date());
+      if (document.hidden || navigator.onLine === false) {
         controller.current?.abort();
         setQuotes({});
       }
     };
     document.addEventListener("visibilitychange", hide);
+    window.addEventListener("offline", hide);
+    window.addEventListener("online", hide);
+    window.addEventListener("focus", hide);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("offline", hide);
+      window.removeEventListener("online", hide);
+      window.removeEventListener("focus", hide);
       controller.current?.abort();
     };
   }, []);
@@ -402,6 +411,7 @@ export default function SwingPage() {
               new Date().toISOString(),
             ),
           });
+          ac.signal.throwIfAborted();
           setQuotes((q) => ({ ...q, [symbol]: value.quote }));
           // Only this selected share is now current. Other saved rows cannot authorize an entry.
           setSaved(false);
@@ -508,6 +518,29 @@ export default function SwingPage() {
   return (
     <div className="space-y-5 pb-12">
       <ScanModeSwitch mode="swing" />
+      {!selected && (
+        <ReviewDataStatus
+          label="Latest swing scan data"
+          now={now}
+          feedTime={Object.values(quotes)[0]?.exchangeTime}
+          receivedAt={Object.values(quotes)[0]?.lastUpdated}
+          candleTime={
+            scan?.results.find((r) => r.chart?.length)?.chart?.at(-1)?.time
+          }
+          daily
+          master={Object.values(quotes)[0]?.master}
+          completedAt={scan?.checkedAt}
+          problem={
+            saved
+              ? "Saved reference. Recheck data."
+              : busy
+                ? "Review in progress."
+                : cashDataProblem(Object.values(quotes)[0], now)
+          }
+          onRecheck={() => void run()}
+          disabled={busy}
+        />
+      )}
       <OutcomeJournalLink mode="SWING" />
       <header>
         <p className="text-xs text-teal-200">
@@ -657,6 +690,8 @@ export default function SwingPage() {
             <ManualTradePlan
               key={`${selected}:${result!.reviewPlan!.asOf}:${result!.reviewPlan!.entry}:${result!.reviewPlan!.stop}:${result!.reviewPlan!.target}`}
               plan={result!.reviewPlan!}
+              onRecheck={() => void run(selected)}
+              rechecking={busy}
               referenceOnly={
                 saved || busy || !clock || !currentResult || !quotes[selected]
               }

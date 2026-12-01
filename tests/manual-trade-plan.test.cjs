@@ -58,7 +58,7 @@ test("intraday chart references use completed consecutive candles and do not inv
   };
   assert.deepEqual(
     m.intradayReferencePlan("SBIN", [...bars, future], f.quote, f.now),
-    p,
+    undefined,
   );
   assert.equal(
     m.intradayReferencePlan(

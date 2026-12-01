@@ -1,3 +1,10 @@
+import { istDateKey } from "./marketHours";
+import { exchangeTimestamp } from "./strictTime";
+import { contractProblem } from "./indexOptions";
+import {
+  historicalOptionFeesV1,
+  OPTIONS_FEE_VERSION,
+} from "./optionsHistoricalFees";
 import {
   assessOption,
   optionMath,
@@ -7,6 +14,9 @@ import {
 } from "./indexOptions";
 export const OPTIONS_LOG_KEY = "index_options_paper_plans_v1";
 export type OptionRecord = {
+  schemaVersion?: 2;
+  feeVersion?: typeof OPTIONS_FEE_VERSION;
+  capturedCosts?: { stop: number; target: number };
   id: string;
   status: "PLANNED";
   savedAt: string;
@@ -39,20 +49,89 @@ export function parseOptionsLog(raw: string | null): OptionRecord[] {
       typeof r.id !== "string" ||
       ids.has(r.id) ||
       r.status !== "PLANNED" ||
-      !Number.isFinite(Date.parse(r.savedAt)) ||
+      !exchangeTimestamp(r.savedAt) ||
+      !exchangeTimestamp(r.quoteTime) ||
+      Date.parse(r.quoteTime) > Date.parse(r.savedAt) + 5000 ||
       !r.contract ||
       !["NIFTY", "BANKNIFTY"].includes(r.contract.underlying) ||
       !["CE", "PE"].includes(r.contract.kind) ||
-      !Number.isFinite(Date.parse(r.contract.expiry)) ||
+      !!contractProblem(r.contract) ||
       typeof r.contract.symbol !== "string" ||
       r.contract.symbol.length > 60 ||
       typeof r.indexReason !== "string" ||
       r.indexReason.length > 1500 ||
-      ![r.netTarget, r.totalLoss].every(Number.isFinite)
+      ![r.netTarget, r.totalLoss].every(Number.isFinite) ||
+      r.totalLoss <= 0 ||
+      (r.schemaVersion !== undefined && r.schemaVersion !== 2) ||
+      (r.schemaVersion === 2 &&
+        (r.feeVersion !== OPTIONS_FEE_VERSION || !r.capturedCosts)) ||
+      (r.schemaVersion === undefined &&
+        (r.feeVersion !== undefined || r.capturedCosts !== undefined))
     )
       return bad();
     try {
-      optionMath(r.contract, r.inputs);
+      // Validate plan geometry/ticks without applying today's charges to stored results.
+      const c = r.contract,
+        p = r.inputs;
+      if (
+        !p ||
+        !Number.isSafeInteger(p.lots) ||
+        p.lots < 1 ||
+        p.lots > 100 ||
+        ![p.entry, p.stop, p.target, p.brokerage, p.reserve].every(
+          Number.isFinite,
+        ) ||
+        p.stop <= 0 ||
+        p.entry <= p.stop ||
+        p.target <= p.entry ||
+        p.target > 1e7 ||
+        p.brokerage < 0 ||
+        p.reserve < 0 ||
+        [p.entry, p.stop, p.target].some(
+          (n) => Math.abs(n / c.tick - Math.round(n / c.tick)) > 1e-6,
+        )
+      )
+        return bad();
+      const suffix = r.id.slice(c.symbol.length + 1),
+        stamp = exchangeTimestamp(suffix);
+      if (
+        !r.id.startsWith(c.symbol + ":") ||
+        !stamp ||
+        Date.parse(stamp) > Date.parse(r.savedAt)
+      )
+        return bad();
+      if (
+        c.asOf !== istDateKey(new Date(r.savedAt)) ||
+        c.expiry <= istDateKey(new Date(r.savedAt)) ||
+        Date.parse(r.savedAt) - Date.parse(r.quoteTime) > 30000
+      )
+        return bad();
+      const units = p.lots * c.lotSize;
+      const stop = historicalOptionFeesV1(
+        p.entry,
+        p.stop,
+        units,
+        p.brokerage,
+      ).total;
+      const target = historicalOptionFeesV1(
+        p.entry,
+        p.target,
+        units,
+        p.brokerage,
+      ).total;
+      const equal = (a: number, b: number) =>
+        Number.isFinite(a) && Math.abs(a - b) < 0.000001;
+      if (
+        !equal(r.totalLoss, (p.entry - p.stop) * units + stop + p.reserve) ||
+        !equal(
+          r.netTarget,
+          (p.target - p.entry) * units - target - p.reserve,
+        ) ||
+        (r.capturedCosts &&
+          (!equal(r.capturedCosts.stop, stop) ||
+            !equal(r.capturedCosts.target, target)))
+      )
+        return bad();
     } catch {
       return bad();
     }
@@ -63,10 +142,13 @@ export function parseOptionsLog(raw: string | null): OptionRecord[] {
 export async function saveOptionsPlan(
   snapshot: OptionsSnapshot,
   inputs: OptionInputs,
+  stillCurrent: () => boolean = () => true,
 ) {
   if (!navigator.locks)
     throw Error("Use Chrome with secure storage locks to save a paper plan.");
   return navigator.locks.request(OPTIONS_LOG_KEY, () => {
+    if (!stillCurrent())
+      throw Error("Review paused or changed. Recheck before saving.");
     const now = new Date(),
       check = assessOption(snapshot, inputs, now);
     if (!check.ok || !check.math)
@@ -82,6 +164,12 @@ export async function saveOptionsPlan(
       );
     const record: OptionRecord = {
       id,
+      schemaVersion: 2,
+      feeVersion: OPTIONS_FEE_VERSION,
+      capturedCosts: {
+        stop: check.math.stopFees.total,
+        target: check.math.targetFees.total,
+      },
       status: "PLANNED",
       savedAt: now.toISOString(),
       contract: selected.contract,
@@ -95,5 +183,24 @@ export async function saveOptionsPlan(
     parseOptionsLog(next);
     localStorage.setItem(OPTIONS_LOG_KEY, next);
     return "Options paper plan saved. No trade was executed.";
+  });
+}
+
+// Validation happens before requesting a lock and again after merging. Never repairs original bytes.
+export async function restoreOptionsLog(raw: string) {
+  const incoming = parseOptionsLog(raw);
+  if (!navigator.locks) throw Error("Secure storage locks unavailable.");
+  return navigator.locks.request(OPTIONS_LOG_KEY, () => {
+    const current = parseOptionsLog(localStorage.getItem(OPTIONS_LOG_KEY)),
+      map = new Map(current.map((r) => [r.id, r]));
+    for (const r of incoming) {
+      const old = map.get(r.id);
+      if (old && JSON.stringify(old) !== JSON.stringify(r))
+        throw Error("Conflicting options backup. Original records unchanged.");
+      map.set(r.id, r);
+    }
+    const next = JSON.stringify([...map.values()]);
+    parseOptionsLog(next);
+    localStorage.setItem(OPTIONS_LOG_KEY, next);
   });
 }

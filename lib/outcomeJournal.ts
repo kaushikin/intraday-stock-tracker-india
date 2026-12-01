@@ -1,3 +1,4 @@
+import { contractProblem, type IndexOption } from "./indexOptions";
 import { assessPlan, type PlanEvidence } from "./planAssessment";
 import {
   evaluateManualPlan,
@@ -52,6 +53,7 @@ export type OutcomeRecord = OutcomeState & {
     brokerage: number;
     reserve: number;
   };
+  optionContract?: IndexOption;
   option?: { kind: "CE" | "PE"; expiry: string; lotSize: number };
   revision: number;
   corrections: { at: string; previous: OutcomeState }[];
@@ -59,7 +61,9 @@ export type OutcomeRecord = OutcomeState & {
 const timestamp = (s: unknown): s is string =>
   typeof s === "string" &&
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(s) &&
-  Number.isFinite(Date.parse(s)) && new Date(s).toISOString() === (s.length === 20 ? s.slice(0,-1)+'.000Z' : s);
+  Number.isFinite(Date.parse(s)) &&
+  new Date(s).toISOString() ===
+    (s.length === 20 ? s.slice(0, -1) + ".000Z" : s);
 const positive = (n: unknown): n is number =>
   typeof n === "number" && Number.isFinite(n) && n > 0 && n <= 1e8;
 const nonnegative = (n: unknown): n is number =>
@@ -143,20 +147,48 @@ export function validateOutcome(r: OutcomeRecord) {
       r.side !== "BUY" ||
       !["CE", "PE"].includes(r.option.kind) ||
       !/^\d{4}-\d\d-\d\d$/.test(r.option.expiry) ||
-      !timestamp(r.option.expiry+'T00:00:00.000Z') ||
+      !timestamp(r.option.expiry + "T00:00:00.000Z") ||
       !integer(r.option.lotSize) ||
       p.quantity % r.option.lotSize !== 0
     )
       throw Error("Invalid option contract in the outcome journal.");
-  } else if (r.option)
+    if (
+      r.optionContract &&
+      (contractProblem(r.optionContract) ||
+        r.optionContract.symbol !== r.symbol ||
+        r.optionContract.expiry !== r.option.expiry ||
+        r.optionContract.kind !== r.option.kind ||
+        r.optionContract.lotSize !== r.option.lotSize)
+    )
+      throw Error("Invalid captured option contract.");
+    const match =
+      /^(NIFTY|BANKNIFTY)(\d{2})(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(\d{2})(\d+(?:\.\d+)?)(CE|PE)$/.exec(
+        r.symbol,
+      );
+    if (
+      !match ||
+      match[6] !== r.option.kind ||
+      `20${match[4]}-${String(["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"].indexOf(match[3]) + 1).padStart(2, "0")}-${match[2]}` !==
+        r.option.expiry
+    )
+      throw Error("Saved option symbol disagrees with expiry/type.");
+  } else if (r.option || r.optionContract)
     throw Error("Unexpected option contract in a stock plan.");
   if (
     !validState(r, r) ||
-    r.corrections.some((c) =>
-      !c || !timestamp(c.at) || !c.previous ||
-      !["OPEN", "CLOSED"].includes(c.previous.status) ||
-      !validState(c.previous, r) ||
-      Date.parse(c.at) < Math.max(Date.parse(r.savedAt), Date.parse(c.previous.entry!.at), c.previous.exit ? Date.parse(c.previous.exit.at) : 0)
+    r.corrections.some(
+      (c) =>
+        !c ||
+        !timestamp(c.at) ||
+        !c.previous ||
+        !["OPEN", "CLOSED"].includes(c.previous.status) ||
+        !validState(c.previous, r) ||
+        Date.parse(c.at) <
+          Math.max(
+            Date.parse(r.savedAt),
+            Date.parse(c.previous.entry!.at),
+            c.previous.exit ? Date.parse(c.previous.exit.at) : 0,
+          ),
     )
   )
     throw Error("Invalid entry, exit or correction in the outcome journal.");
@@ -167,11 +199,7 @@ export function parseOutcomeBook(raw: string | null): OutcomeRecord[] {
   try {
     if (raw.length > 5e6) throw Error();
     const book = JSON.parse(raw);
-    if (
-      book.version !== 1 ||
-      !Array.isArray(book.records)
-    )
-      throw Error();
+    if (book.version !== 1 || !Array.isArray(book.records)) throw Error();
     const ids = new Set<string>();
     for (const r of book.records) {
       validateOutcome(r);
@@ -259,6 +287,7 @@ export function readOutcomeJournal(
         status: "PLANNED",
         revision: 0,
         corrections: [],
+        optionContract: r.contract,
         option: {
           kind: r.contract.kind,
           expiry: r.contract.expiry,
@@ -305,6 +334,7 @@ export async function saveCashOutcomePlan(args: {
   quote?: PriceData;
   referenceOnly: boolean;
   modified: boolean;
+  stillCurrent?: () => boolean;
 }) {
   const {
     plan,
@@ -317,6 +347,8 @@ export async function saveCashOutcomePlan(args: {
     modified,
   } = args;
   const validate = () => {
+    if (args.stillCurrent && !args.stillCurrent())
+      throw Error("Review paused or changed. Recheck before saving.");
     const cost = evaluateManualPlan(
       plan.mode,
       plan.entry,
@@ -492,6 +524,7 @@ export async function restoreOutcomes(raw: string) {
         savedAt: r.savedAt,
         plan: r.plan,
         option: r.option,
+        optionContract: r.optionContract,
       });
     for (const r of incoming) {
       if (

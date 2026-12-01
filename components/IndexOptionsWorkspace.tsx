@@ -2,10 +2,15 @@
 import { useEffect, useRef, useState } from "react";
 import ScanModeSwitch from "./ScanModeSwitch";
 import TradePlanChart from "./TradePlanChart";
+import ReviewDataStatus from "./ReviewDataStatus";
+import { useReviewGuard } from "@/hooks/useReviewGuard";
 import TradeDecisionCard from "./TradeDecisionCard";
 import { OutcomeJournalLink } from "./OutcomeJournal";
 import {
   assessOption,
+  snapshotProblem,
+  optionDataProblem,
+  underlyingDataProblem,
   optionQuoteIssue,
   optionsWindow,
   OPTIONS_FEE_SOURCES,
@@ -64,6 +69,9 @@ export default function IndexOptionsWorkspace() {
     [ack, setAck] = useState(false);
   const request = useRef<AbortController | null>(null),
     serial = useRef(0);
+  const guard = useReviewGuard(snapshot?.checkedAt);
+  const latest = useRef({ snapshot, busy, ack });
+  latest.current = { snapshot, busy, ack };
   function loadRecords() {
     try {
       setRecords(parseOptionsLog(localStorage.getItem(OPTIONS_LOG_KEY)));
@@ -77,7 +85,8 @@ export default function IndexOptionsWorkspace() {
     loadRecords();
     const timer = setInterval(() => setNow(new Date()), 1000);
     const hidden = () => {
-      if (document.hidden) {
+      setNow(new Date());
+      if (document.hidden || navigator.onLine === false) {
         serial.current++;
         request.current?.abort();
         setBusy(false);
@@ -88,12 +97,18 @@ export default function IndexOptionsWorkspace() {
       if (e.key === OPTIONS_LOG_KEY) loadRecords();
     };
     document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("offline", hidden);
+    window.addEventListener("online", hidden);
+    window.addEventListener("focus", hidden);
     window.addEventListener("storage", storage);
     return () => {
       serial.current++;
       request.current?.abort();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("offline", hidden);
+      window.removeEventListener("online", hidden);
+      window.removeEventListener("focus", hidden);
       window.removeEventListener("storage", storage);
     };
   }, []);
@@ -133,6 +148,8 @@ export default function IndexOptionsWorkspace() {
         (symbol && next.selected?.contract.symbol !== symbol)
       )
         throw Error("Option response did not match your selection.");
+      const invalid = snapshotProblem(next);
+      if (invalid) throw Error(invalid);
       const same =
         snapshot?.selected?.contract.symbol === next.selected?.contract.symbol;
       setSnapshot(next);
@@ -180,11 +197,25 @@ export default function IndexOptionsWorkspace() {
     selected = snapshot?.selected;
   const unavailable = busy || !!(now && now.getTime() < cooldown);
   const snapshotExpired =
-    !snapshot || !now || now.getTime() - Date.parse(snapshot.checkedAt) > 30000;
+    !snapshot ||
+    !now ||
+    now.getTime() - Date.parse(snapshot.checkedAt) > 30000 ||
+    guard.paused ||
+    !!(now && snapshot && underlyingDataProblem(snapshot, now));
   async function save() {
     if (!snapshot || busy || !ack || document.hidden) return;
     try {
-      setMessage(await saveOptionsPlan(snapshot, p));
+      setMessage(
+        await saveOptionsPlan(
+          snapshot,
+          p,
+          () =>
+            guard.canSave() &&
+            latest.current.snapshot === snapshot &&
+            !latest.current.busy &&
+            latest.current.ack,
+        ),
+      );
       loadRecords();
     } catch (e) {
       setError((e as Error).message);
@@ -270,6 +301,26 @@ export default function IndexOptionsWorkspace() {
           seconds.
         </p>
       )}
+      <ReviewDataStatus
+        now={now || undefined}
+        label="Underlying data status"
+        feedTime={snapshot?.spotQuote?.feedTime}
+        receivedAt={snapshot?.spotQuote?.receivedAt}
+        completedAt={snapshot?.checkedAt}
+        candleTime={snapshot?.bias.asOf}
+        master={snapshot?.rows[0]?.contract.master}
+        problem={
+          guard.paused
+            ? "Paused reference. Recheck data."
+            : now
+              ? underlyingDataProblem(snapshot, now)
+              : "Data missing."
+        }
+        onRecheck={() =>
+          void refresh(snapshot?.expiry, selected?.contract.symbol)
+        }
+        disabled={unavailable}
+      />
       {!selected ? (
         <>
           <section className={panel}>
@@ -310,7 +361,7 @@ export default function IndexOptionsWorkspace() {
               <section className={panel} aria-label="Index direction">
                 <p className="text-sm text-slate-400">
                   {index} index {money(snapshot.spot)} ·{" "}
-                  {stamp(snapshot.checkedAt)}
+                  {stamp(snapshot.spotQuote?.feedTime)} · exchange feed
                 </p>
                 <h2 className="mt-2 text-xl font-semibold">
                   {snapshotExpired
@@ -412,7 +463,9 @@ export default function IndexOptionsWorkspace() {
           </h2>
           <p className="mt-1 break-words text-sm text-slate-300">
             {selected.contract.underlying} · Expiry {selected.contract.expiry} ·{" "}
-            {selected.contract.lotSize} units per lot
+            {selected.contract.lotSize} units per lot · freeze threshold{" "}
+            {selected.contract.freezeUnits} units (current policy requires less
+            than this provider threshold)
           </p>
           <p className="mt-2 text-sm text-slate-400">
             Quote {stamp(selected.quote.feedTime)} · Tick{" "}
@@ -427,14 +480,37 @@ export default function IndexOptionsWorkspace() {
           >
             {busy ? "Refreshing…" : "Refresh this contract"}
           </button>
+          <ReviewDataStatus
+            now={now || undefined}
+            label="Option data status"
+            feedTime={selected.quote.feedTime}
+            receivedAt={selected.quote.receivedAt}
+            tradeTime={selected.quote.tradeTime || ""}
+            completedAt={snapshot!.checkedAt}
+            candleTime={selected.candles.at(-1)?.time}
+            master={selected.contract.master}
+            problem={
+              guard.paused
+                ? "Paused reference. Recheck data."
+                : now
+                  ? optionDataProblem(snapshot!, now)
+                  : "Data missing."
+            }
+            onRecheck={() =>
+              void refresh(snapshot?.expiry, selected.contract.symbol)
+            }
+            disabled={unavailable}
+          />
           <TradeDecisionCard
-            action={check?.ok ? "BUY" : "WAIT"}
+            action={check?.ok && !guard.paused ? "BUY" : "WAIT"}
             optionKind={selected.contract.kind}
             headline={
-              check?.ok
+              check?.ok && !guard.paused
                 ? "Paper checks passed. Confirm your levels and event risk before saving."
-                : check?.reasons.slice(0, 2).join(" ") ||
-                  "Enter your premium levels and lots to review."
+                : guard.paused
+                  ? "Paused reference. Recheck data before a new plan."
+                  : check?.reasons.slice(0, 2).join(" ") ||
+                    "Enter your premium levels and lots to review."
             }
             entry={p.entry}
             stop={p.stop}
@@ -591,7 +667,7 @@ export default function IndexOptionsWorkspace() {
             <input
               type="checkbox"
               checked={ack}
-              disabled={busy || !check?.ok}
+              disabled={busy || guard.paused || !check?.ok}
               onChange={(e) => setAck(e.target.checked)}
               className="mt-1 h-5 w-5 shrink-0"
             />
@@ -600,7 +676,9 @@ export default function IndexOptionsWorkspace() {
           </label>
           <button
             className={"mt-4 w-full " + button}
-            disabled={busy || !check?.ok || !ack || !!storageError}
+            disabled={
+              busy || guard.paused || !check?.ok || !ack || !!storageError
+            }
             onClick={save}
           >
             Save options paper plan
@@ -618,6 +696,31 @@ export default function IndexOptionsWorkspace() {
             {storageError}
           </p>
         )}
+        <p className="mt-2 text-xs text-slate-400">
+          Older v1 plans retain the original nfo-paper-2026-v1 fee schedule.
+          They have no separately captured fee breakdown. Their expiry does not
+          erase history.
+        </p>
+        <button
+          className="mt-3 rounded-lg border border-slate-600 p-2 text-sm"
+          onClick={() => {
+            try {
+              const raw = localStorage.getItem(OPTIONS_LOG_KEY) || "[]";
+              const url = URL.createObjectURL(
+                new Blob([raw], { type: "application/json" }),
+              );
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "options-raw-backup.json";
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } catch {
+              setStorageError("Browser storage is unavailable for export.");
+            }
+          }}
+        >
+          Export original options records
+        </button>
         <OutcomeJournalLink mode="OPTIONS" />
       </section>
     </div>

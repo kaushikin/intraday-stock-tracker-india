@@ -1,11 +1,18 @@
 "use client";
 import { saveCashOutcomePlan } from "@/lib/outcomeJournal";
 import { OutcomeJournalLink } from "./OutcomeJournal";
+import ReviewDataStatus from "./ReviewDataStatus";
+import { useReviewGuard } from "@/hooks/useReviewGuard";
 import TradeDecisionCard from "./TradeDecisionCard";
-import { useState } from "react";
+import { useReviewTime } from "@/hooks/useReviewTime";
+import { useState, useRef } from "react";
 import type { CandleData, PriceData } from "@/contexts/AppContext";
 import TradePlanChart from "./TradePlanChart";
-import { assessPlan, type PlanEvidence } from "@/lib/planAssessment";
+import {
+  assessPlan,
+  planDataProblem,
+  type PlanEvidence,
+} from "@/lib/planAssessment";
 import {
   evaluateManualPlan,
   type ManualTradePlan as Plan,
@@ -21,6 +28,8 @@ export default function ManualTradePlan({
   evidence,
   quote,
   now = new Date(),
+  onRecheck,
+  rechecking = false,
 }: {
   plan: Plan;
   referenceOnly?: boolean;
@@ -28,7 +37,17 @@ export default function ManualTradePlan({
   evidence?: PlanEvidence;
   quote?: PriceData;
   now?: Date;
+  onRecheck?: () => void;
+  rechecking?: boolean;
 }) {
+  now = useReviewTime(now);
+  const guard = useReviewGuard(evidence?.checkedAt);
+  referenceOnly = referenceOnly || guard.paused;
+  const latest = useRef({
+    referenceOnly,
+    checkedAt: evidence?.checkedAt,
+    values: "",
+  });
   const [values, setValues] = useState({
     entry: plan.entry.toFixed(2),
     stop: plan.stop.toFixed(2),
@@ -37,6 +56,11 @@ export default function ManualTradePlan({
     brokerage: "65",
     reserve: "0",
   });
+  latest.current = {
+    referenceOnly,
+    checkedAt: evidence?.checkedAt,
+    values: JSON.stringify(values),
+  };
   let result: ReturnType<typeof evaluateManualPlan> | undefined,
     error = "";
   try {
@@ -111,6 +135,19 @@ export default function ManualTradePlan({
         netTarget={result?.netReward}
         totalLoss={result?.totalLoss}
         quantity={Number(values.quantity)}
+      />
+      <ReviewDataStatus
+        now={now}
+        feedTime={quote?.exchangeTime}
+        receivedAt={quote?.lastUpdated}
+        tradeTime={quote?.tradeTime || ""}
+        candleTime={evidence?.candleTime || plan.asOf}
+        daily={plan.mode === "SWING"}
+        master={quote?.master}
+        completedAt={evidence?.checkedAt}
+        problem={planDataProblem(plan, evidence, quote, now, referenceOnly)}
+        onRecheck={onRecheck}
+        disabled={rechecking}
       />
       <p className="mt-2 text-xs text-slate-400">
         {short
@@ -350,6 +387,11 @@ export default function ManualTradePlan({
                     quote,
                     referenceOnly,
                     modified,
+                    stillCurrent: () =>
+                      guard.canSave() &&
+                      !latest.current.referenceOnly &&
+                      latest.current.checkedAt === evidence?.checkedAt &&
+                      latest.current.values === JSON.stringify(values),
                   }),
                 );
               } catch (e) {

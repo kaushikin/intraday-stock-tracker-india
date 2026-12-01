@@ -1,3 +1,4 @@
+import { exchangeTimestamp } from "./strictTime";
 import type { ManualTradePlan } from "./manualTradePlan";
 import type { CandleData, PriceData } from "@/contexts/AppContext";
 import {
@@ -76,22 +77,18 @@ export function normalizeDaily(raw: unknown, now = new Date()): DailyBar[] {
           volume: item[5],
         }
       : item;
-    if (
-      !obj ||
-      typeof obj.time !== "string" ||
-      !Number.isFinite(Date.parse(obj.time))
-    )
+    if (!obj || typeof obj.time !== "string" || !exchangeTimestamp(obj.time))
       throw new Error("Daily history has an invalid timestamp.");
-    const day = istDateKey(new Date(obj.time));
+    const day = istDateKey(new Date(exchangeTimestamp(obj.time)!));
     // Old warm-up dates outside the verified calendar are not silently classified as sessions.
-    if (day > expected || !day.startsWith("2026-")) continue;
-    if (!sessionDay(day)) continue;
+    if (day > expected) continue;
+    if (!sessionDay(day))
+      throw Error("Daily candle outside a verified regular session.");
     const values = [obj.open, obj.high, obj.low, obj.close, obj.volume].map(
       Number,
     );
     const [open, high, low, close, volume] = values;
     if (
-      days.has(day) ||
       !values.every(Number.isFinite) ||
       low <= 0 ||
       volume < 0 ||
@@ -101,6 +98,20 @@ export function normalizeDaily(raw: unknown, now = new Date()): DailyBar[] {
       throw new Error(
         "Daily history contains duplicate dates or invalid prices/volume.",
       );
+    const previous = result.find((r) => r.day === day);
+    if (previous) {
+      if (
+        [
+          previous.open,
+          previous.high,
+          previous.low,
+          previous.close,
+          previous.volume,
+        ].every((v, i) => v === values[i])
+      )
+        continue;
+      throw Error("Conflicting duplicate daily candle.");
+    }
     days.add(day);
     result.push({
       day,

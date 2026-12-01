@@ -1,8 +1,12 @@
+import { realDate, timestampProblem } from "./strictTime";
+import { masterProblem, type MasterProvenance } from "./masterProvenance";
+import { exactQuote, spotProblem, type SpotQuote } from "./quoteIdentity";
 import type { CandleData } from "@/contexts/AppContext";
 import {
   aggregate15Minutes,
   candleProblem,
   completedCandles,
+  validateCandles,
   exchangeTimestamp,
 } from "./marketDataQuality";
 import {
@@ -24,6 +28,9 @@ export type IndexOption = {
   tick: number;
   freezeUnits: number;
   asOf: string;
+  exchange?: "NFO";
+  instrumentType?: "OPTIDX";
+  master?: MasterProvenance;
 };
 export type OptionQuote = {
   price?: number;
@@ -47,6 +54,8 @@ export type OptionsSnapshot = {
   underlying: OptionIndex;
   checkedAt: string;
   spot?: number;
+  spotQuote?: SpotQuote;
+  indexCandles?: CandleData[];
   bias: OptionBias;
   expiries: string[];
   expiry: string;
@@ -73,6 +82,95 @@ const months = [
   "NOV",
   "DEC",
 ];
+export function contractProblem(value: unknown): string | null {
+  const c = value as IndexOption;
+  if (
+    !c ||
+    !["NIFTY", "BANKNIFTY"].includes(c.underlying) ||
+    !["CE", "PE"].includes(c.kind) ||
+    (c.exchange !== undefined && c.exchange !== "NFO") ||
+    (c.instrumentType !== undefined && c.instrumentType !== "OPTIDX") ||
+    typeof c.token !== "string" ||
+    !/^\d+$/.test(c.token) ||
+    !realDate(c.expiry) ||
+    !realDate(c.asOf) ||
+    !Number.isFinite(c.strike) ||
+    c.strike <= 0 ||
+    !Number.isFinite(c.tick) ||
+    c.tick <= 0 ||
+    c.tick > 1 ||
+    !Number.isSafeInteger(c.lotSize) ||
+    c.lotSize <= 0 ||
+    !Number.isSafeInteger(c.freezeUnits) ||
+    c.freezeUnits <= c.lotSize
+  )
+    return "Contract identity or lot/tick/freeze metadata missing or invalid.";
+  const [year, month, day] = c.expiry.split("-");
+  if (
+    c.symbol !==
+    c.underlying +
+      day +
+      months[Number(month) - 1] +
+      year.slice(-2) +
+      c.strike +
+      c.kind
+  )
+    return "Contract symbol/expiry/strike/type mismatch.";
+  return null;
+}
+export function snapshotProblem(value: unknown): string | null {
+  const s = value as OptionsSnapshot;
+  if (
+    !s ||
+    !["NIFTY", "BANKNIFTY"].includes(s.underlying) ||
+    !exchangeTimestamp(s.checkedAt) ||
+    !realDate(s.expiry) ||
+    !Array.isArray(s.expiries) ||
+    s.expiries.some((e) => !realDate(e)) ||
+    !s.expiries.includes(s.expiry) ||
+    !Array.isArray(s.rows) ||
+    !s.rows.length ||
+    !s.bias ||
+    !["CE", "PE", "WAIT"].includes(s.bias.side) ||
+    typeof s.bias.reason !== "string"
+  )
+    return "Options response metadata invalid.";
+  const ids = new Set<string>(),
+    tokens = new Set<string>();
+  for (const row of s.rows) {
+    const c = row?.contract,
+      error = contractProblem(c);
+    if (error) return error;
+    if (
+      c.underlying !== s.underlying ||
+      c.expiry !== s.expiry ||
+      ids.has(c.symbol) ||
+      tokens.has(c.token) ||
+      !row.quote
+    )
+      return "Options response contains conflicting contracts.";
+    ids.add(c.symbol);
+    tokens.add(c.token);
+  }
+  if (s.selected) {
+    const c = s.selected.contract,
+      error = contractProblem(c);
+    if (error) return error;
+    const match = s.rows.find((r) => r.contract.symbol === c.symbol);
+    if (
+      !match ||
+      JSON.stringify(match.contract) !== JSON.stringify(c) ||
+      c.underlying !== s.underlying ||
+      c.expiry !== s.expiry ||
+      !Array.isArray(s.selected.candles) ||
+      !s.selected.quote
+    )
+      return "Selected contract does not match this index/expiry review.";
+    if (JSON.stringify(match.quote) !== JSON.stringify(s.selected.quote))
+      return "Selected quote disagrees with the contract list.";
+  }
+  return null;
+}
 export function parseIndexOptions(raw: unknown, today: string): IndexOption[] {
   if (!Array.isArray(raw))
     throw Error("Current option contract list is unreadable.");
@@ -130,7 +228,10 @@ export function parseIndexOptions(raw: unknown, today: string): IndexOption[] {
       tick,
       freezeUnits,
       asOf: today,
+      exchange: "NFO",
+      instrumentType: "OPTIDX",
     };
+    if (contractProblem(c)) continue;
     const previous = out.get(c.symbol),
       tokenSymbol = tokens.get(c.token);
     if (
@@ -180,20 +281,22 @@ export function readOptionQuote(
   c: IndexOption,
   receivedAt: string,
 ): OptionQuote {
-  const rows = Array.isArray(payload?.data?.fetched)
-    ? payload.data.fetched.filter(
-        (r: any) =>
-          r.exchange === "NFO" &&
-          String(r.symbolToken) === c.token &&
-          r.tradingSymbol === c.symbol,
-      )
-    : [];
-  if (rows.length !== 1 || !positive(rows[0].ltp))
-    return {
-      receivedAt,
-      error: "Exact option quote unavailable. Check NFO data access in Angel.",
-    };
-  const r = rows[0];
+  let r: any;
+  try {
+    r = exactQuote(payload, {
+      exchange: "NFO",
+      token: c.token,
+      tradingSymbol: c.symbol,
+    });
+  } catch (e) {
+    return { receivedAt, error: (e as Error).message };
+  }
+  if (!positive(r.ltp))
+    return { receivedAt, error: "Exact option quote unavailable." };
+  if (r.exchFeedTime && !exchangeTimestamp(r.exchFeedTime))
+    return { receivedAt, error: "Option exchange timestamp invalid." };
+  if (r.exchTradeTime && !exchangeTimestamp(r.exchTradeTime))
+    return { receivedAt, error: "Option last-trade timestamp invalid." };
   const levels = (side: "buy" | "sell") =>
     (Array.isArray(r.depth?.[side]) ? r.depth[side] : [])
       .filter(
@@ -233,15 +336,13 @@ export function readOptionQuote(
 export function optionQuoteIssue(q: OptionQuote, now: Date) {
   if (q.error) return q.error;
   if (!positive(q.price)) return "Premium unavailable.";
-  for (const s of [q.feedTime, q.tradeTime, q.receivedAt]) {
-    const t = Date.parse(s || "");
-    if (
-      !Number.isFinite(t) ||
-      now.getTime() - t > 30000 ||
-      t > now.getTime() + 5000 ||
-      istDateKey(new Date(t)) !== istDateKey(now)
-    )
-      return "Option quote is stale or its timestamps are missing. Refresh before reviewing.";
+  for (const [label, value] of [
+    ["Option exchange quote", q.feedTime],
+    ["Option last trade", q.tradeTime],
+    ["Option receipt", q.receivedAt],
+  ] as const) {
+    const issue = timestampProblem(value, label, now);
+    if (issue) return issue;
   }
   if (
     !positive(q.bid) ||
@@ -269,7 +370,8 @@ function ema(a: number[], period: number) {
 }
 export function optionIndexBias(raw: CandleData[], now: Date): OptionBias {
   const bars = completedCandles(raw, now),
-    problem = candleProblem(bars, now, 300);
+    problem =
+      validateCandles(raw, now).errors[0] || candleProblem(bars, now, 300);
   if (problem) return { side: "WAIT", reason: problem };
   const fifteen = aggregate15Minutes(bars);
   if (fifteen.length < 100)
@@ -354,6 +456,8 @@ export type OptionInputs = {
   reserve: number;
 };
 export function optionMath(c: IndexOption, p: OptionInputs) {
+  const invalid = contractProblem(c);
+  if (invalid) throw Error(invalid);
   if (
     !Number.isSafeInteger(p.lots) ||
     p.lots < 1 ||
@@ -399,8 +503,50 @@ export function optionMath(c: IndexOption, p: OptionInputs) {
     premiumAtRisk: p.entry * units,
   };
 }
+export function underlyingDataProblem(
+  s: OptionsSnapshot | null | undefined,
+  now: Date,
+): string | null {
+  if (!s) return "Underlying data missing. Recheck data.";
+  const invalid = snapshotProblem(s);
+  if (invalid) return invalid;
+  const quoteIssue = spotProblem(s.spotQuote, s.underlying, now);
+  if (quoteIssue) return quoteIssue;
+  if (s.spot !== s.spotQuote?.price)
+    return "Displayed spot disagrees with its exchange quote.";
+  const masterIssue = masterProblem(s.rows[0]?.contract.master, now);
+  if (masterIssue) return masterIssue;
+  if (!Array.isArray(s.indexCandles))
+    return "Underlying candle history missing.";
+  const chartIssue =
+    validateCandles(s.indexCandles, now).errors[0] ||
+    candleProblem(s.indexCandles, now, 300);
+  if (chartIssue) return "Underlying: " + chartIssue;
+  if (
+    exchangeTimestamp(s.bias.asOf) !==
+    completedCandles(s.indexCandles, now).at(-1)?.time
+  )
+    return "Underlying bias timestamp does not match the completed chart.";
+  return null;
+}
+export function optionDataProblem(s: OptionsSnapshot, now: Date) {
+  const invalid = snapshotProblem(s);
+  if (invalid) return invalid;
+  const underlyingIssue = underlyingDataProblem(s, now);
+  if (underlyingIssue) return underlyingIssue;
+  if (!s.selected) return "Open a contract and recheck its data.";
+  const c = s.selected;
+  return (
+    masterProblem(c.contract.master, now) ||
+    optionQuoteIssue(c.quote, now) ||
+    validateCandles(c.candles, now).errors[0] ||
+    candleProblem(c.candles, now, 20)
+  );
+}
 export function assessOption(s: OptionsSnapshot, p: OptionInputs, now: Date) {
   const reasons: string[] = [];
+  const invalid = snapshotProblem(s);
+  if (invalid) return { ok: false, reasons: [invalid], math: undefined };
   const selected = s.selected;
   if (!selected)
     return {
@@ -409,14 +555,20 @@ export function assessOption(s: OptionsSnapshot, p: OptionInputs, now: Date) {
       math: undefined,
     };
   const { contract: c, quote: q, candles } = selected;
+  const underlyingIssue = underlyingDataProblem(s, now);
+  if (underlyingIssue) reasons.push(underlyingIssue);
+  const masterIssue = masterProblem(c.master, now);
+  if (masterIssue) reasons.push(masterIssue);
   if (!optionsWindow(now))
     reasons.push(
       "Paper review window is 09:45–14:45 IST on verified regular sessions.",
     );
   if (c.asOf !== istDateKey(now) || c.expiry <= istDateKey(now))
     reasons.push("Contract is outdated or on/past expiry day.");
-  const age = now.getTime() - Date.parse(s.checkedAt),
-    biasAge = now.getTime() - (Date.parse(s.bias.asOf || "") + 300000);
+  const age = now.getTime() - Date.parse(exchangeTimestamp(s.checkedAt) || ""),
+    biasAge =
+      now.getTime() -
+      (Date.parse(exchangeTimestamp(s.bias.asOf) || "") + 300000);
   if (
     !Number.isFinite(age) ||
     age > 30000 ||
@@ -436,7 +588,8 @@ export function assessOption(s: OptionsSnapshot, p: OptionInputs, now: Date) {
     );
   const issue = optionQuoteIssue(q, now);
   if (issue) reasons.push(issue);
-  const barIssue = candleProblem(completedCandles(candles, now), now, 20);
+  const barIssue =
+    validateCandles(candles, now).errors[0] || candleProblem(candles, now, 20);
   if (barIssue) reasons.push("Option chart: " + barIssue);
   let math: ReturnType<typeof optionMath> | undefined;
   try {

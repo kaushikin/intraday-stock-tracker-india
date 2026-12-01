@@ -1,4 +1,4 @@
-'use client';
+"use client";
 
 import React, {
   createContext,
@@ -8,24 +8,29 @@ import React, {
   ReactNode,
   useCallback,
   useRef,
-} from 'react';
-import { istDateKey } from '@/lib/marketHours';
-import { INSTRUMENTS } from '@/lib/instruments';
+} from "react";
+import { istDateKey } from "@/lib/marketHours";
+import { INSTRUMENTS } from "@/lib/instruments";
 import {
   DEFAULT_TRADE_RULES,
   loadTradeRuleSettings,
   type TradeRuleSettings,
-} from '@/lib/tradeRules';
-import { isIndianMarketOpen } from '@/lib/marketHours';
+} from "@/lib/tradeRules";
+import { isIndianMarketOpen } from "@/lib/marketHours";
 import {
   idleFeed,
   requestErrors,
   type FeedRequestState,
-} from '@/lib/feedStatus';
-import { PAPER_BOOK_KEY, parsePaperBook } from '@/lib/paperBook';
-import { tryBackgroundCandleFeed } from '@/lib/candleFeedLock';
+} from "@/lib/feedStatus";
+import { PAPER_BOOK_KEY, parsePaperBook } from "@/lib/paperBook";
+import { tryBackgroundCandleFeed } from "@/lib/candleFeedLock";
 
 export interface PriceData {
+  master?: import("@/lib/masterProvenance").MasterProvenance;
+  qualityErrors?: string[];
+  exchange?: string;
+  token?: string;
+  tradingSymbol?: string;
   price: number;
   change: number;
   open?: number;
@@ -62,7 +67,7 @@ export interface Trade {
   id: string;
   date: string;
   symbol: string;
-  side: 'BUY' | 'SELL';
+  side: "BUY" | "SELL";
   entryPrice: number;
   quantity: number;
   exitPrice: number;
@@ -72,7 +77,7 @@ export interface Trade {
   // New fields for better accuracy
   stopLoss?: number;
   target?: number;
-  outcome?: 'HIT_TARGET' | 'HIT_SL' | 'BREAKEVEN' | 'MANUAL_EXIT';
+  outcome?: "HIT_TARGET" | "HIT_SL" | "BREAKEVEN" | "MANUAL_EXIT";
 
   setup?: string;
   emotion?: string;
@@ -92,10 +97,10 @@ interface AppContextType {
   tradeRuleSettings: TradeRuleSettings;
   addToWatchlist: (symbol: string) => void;
   removeFromWatchlist: (symbol: string) => void;
-  addTrade: (trade: Omit<Trade, 'id' | 'date' | 'timestamp'>) => void;
+  addTrade: (trade: Omit<Trade, "id" | "date" | "timestamp">) => void;
   updateTrade: (
     id: string,
-    updates: Partial<Omit<Trade, 'id' | 'date' | 'timestamp'>>
+    updates: Partial<Omit<Trade, "id" | "date" | "timestamp">>,
   ) => void;
   deleteTrade: (id: string) => void;
   getTodayTrades: () => Trade[];
@@ -123,7 +128,7 @@ const INITIAL_PRICES: Record<string, PriceData> = {
 
 function calculateTradePL(trade: Trade) {
   const gross =
-    trade.side === 'BUY'
+    trade.side === "BUY"
       ? (trade.exitPrice - trade.entryPrice) * trade.quantity
       : (trade.entryPrice - trade.exitPrice) * trade.quantity;
 
@@ -138,9 +143,9 @@ export function AppProvider({
   autoRefresh?: boolean;
 }) {
   const [watchlist, setWatchlist] = useState<string[]>([
-    'RELIANCE',
-    'TCS',
-    'HDFCBANK',
+    "RELIANCE",
+    "TCS",
+    "HDFCBANK",
   ]);
 
   const [studySymbols, setStudySymbols] = useState<string[]>([]);
@@ -151,18 +156,18 @@ export function AppProvider({
           parsePaperBook(localStorage.getItem(PAPER_BOOK_KEY)).research
             ?.symbols || [];
         setStudySymbols((prev) =>
-          JSON.stringify(prev) === JSON.stringify(symbols) ? prev : symbols
+          JSON.stringify(prev) === JSON.stringify(symbols) ? prev : symbols,
         );
       } catch {
         setStudySymbols([]);
       }
     };
     refresh();
-    window.addEventListener('paperBookUpdated', refresh);
-    window.addEventListener('storage', refresh);
+    window.addEventListener("paperBookUpdated", refresh);
+    window.addEventListener("storage", refresh);
     return () => {
-      window.removeEventListener('paperBookUpdated', refresh);
-      window.removeEventListener('storage', refresh);
+      window.removeEventListener("paperBookUpdated", refresh);
+      window.removeEventListener("storage", refresh);
     };
   }, []);
 
@@ -186,12 +191,12 @@ export function AppProvider({
   const candleBusy = useRef(false);
 
   useEffect(() => {
-    const savedWatchlist = localStorage.getItem('watchlist');
+    const savedWatchlist = localStorage.getItem("watchlist");
     if (savedWatchlist) {
       setWatchlist(JSON.parse(savedWatchlist));
     }
 
-    const savedTrades = localStorage.getItem('trades');
+    const savedTrades = localStorage.getItem("trades");
     if (savedTrades) {
       setTrades(JSON.parse(savedTrades));
     }
@@ -206,23 +211,23 @@ export function AppProvider({
       setTradeRuleSettings(loadTradeRuleSettings());
     }
 
-    window.addEventListener('tradeRulesUpdated', refreshTradeRules);
-    window.addEventListener('storage', refreshTradeRules);
+    window.addEventListener("tradeRulesUpdated", refreshTradeRules);
+    window.addEventListener("storage", refreshTradeRules);
 
     return () => {
-      window.removeEventListener('tradeRulesUpdated', refreshTradeRules);
-      window.removeEventListener('storage', refreshTradeRules);
+      window.removeEventListener("tradeRulesUpdated", refreshTradeRules);
+      window.removeEventListener("storage", refreshTradeRules);
     };
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
-    localStorage.setItem('watchlist', JSON.stringify(watchlist));
+    localStorage.setItem("watchlist", JSON.stringify(watchlist));
   }, [watchlist, hydrated]);
 
   useEffect(() => {
     if (!hydrated) return;
-    localStorage.setItem('trades', JSON.stringify(trades));
+    localStorage.setItem("trades", JSON.stringify(trades));
   }, [trades, hydrated]);
 
   const calculateDailyPL = useCallback(
@@ -233,7 +238,7 @@ export function AppProvider({
         return sum + calculateTradePL(trade);
       }, 0);
     },
-    [today]
+    [today],
   );
 
   useEffect(() => {
@@ -241,7 +246,7 @@ export function AppProvider({
 
     setDailyPL(pl);
     setIsTargetReached(
-      tradeRuleSettings.dailyTarget > 0 && pl >= tradeRuleSettings.dailyTarget
+      tradeRuleSettings.dailyTarget > 0 && pl >= tradeRuleSettings.dailyTarget,
     );
     setIsLossLimitReached(pl <= tradeRuleSettings.dailyLossLimit);
   }, [trades, calculateDailyPL, tradeRuleSettings]);
@@ -251,28 +256,28 @@ export function AppProvider({
       return;
 
     const validSymbols = [...new Set([...studySymbols, ...watchlist])]
-      .filter((symbol) => INSTRUMENTS[symbol]?.exchange === 'NSE')
+      .filter((symbol) => INSTRUMENTS[symbol]?.exchange === "NSE")
       .slice(0, 18);
 
     if (!validSymbols.length) {
-      console.warn('No valid Angel instruments found in watchlist');
+      console.warn("No valid Angel instruments found in watchlist");
       return;
     }
 
     quoteBusy.current = true;
     setQuoteFeed((prev) => ({
       ...prev,
-      state: 'LOADING',
+      state: "LOADING",
       attemptedAt: new Date().toISOString(),
       errors: [],
     }));
     try {
-      const response = await fetch('/api/market/quote', {
-        method: 'POST',
+      const response = await fetch("/api/market/quote", {
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json',
+          "Content-Type": "application/json",
         },
-        cache: 'no-store',
+        cache: "no-store",
         signal: AbortSignal.timeout(35_000),
         body: JSON.stringify({
           items: validSymbols.map((symbol) => {
@@ -293,12 +298,12 @@ export function AppProvider({
         setPrices({});
         setQuoteFeed((prev) => ({
           ...prev,
-          state: 'ERROR',
+          state: "ERROR",
           errors: [
             {
-              symbol: 'ALL',
+              symbol: "ALL",
               message: String(
-                data.error || `Quote request failed (HTTP ${response.status}).`
+                data.error || `Quote request failed (HTTP ${response.status}).`,
               ).slice(0, 250),
             },
             ...requestErrors(data, [], []),
@@ -308,16 +313,16 @@ export function AppProvider({
       }
 
       const returned = (Array.isArray(data.quotes) ? data.quotes : []).filter(
-        (q: any) => validSymbols.includes(q.symbol)
+        (q: any) => validSymbols.includes(q.symbol),
       );
       const failures = requestErrors(
         data,
         validSymbols,
-        returned.map((q: any) => q.symbol)
+        returned.map((q: any) => q.symbol),
       );
       setQuoteFeed((prev) => ({
         ...prev,
-        state: failures.length ? 'PARTIAL' : 'OK',
+        state: failures.length ? "PARTIAL" : "OK",
         receivedAt: new Date().toISOString(),
         errors: failures,
       }));
@@ -353,16 +358,16 @@ export function AppProvider({
       setPrices({});
       setQuoteFeed((prev) => ({
         ...prev,
-        state: 'ERROR',
+        state: "ERROR",
         errors: [
           {
-            symbol: 'ALL',
+            symbol: "ALL",
             message:
-              'Quote request failed or timed out. Refresh and check the connection.',
+              "Quote request failed or timed out. Refresh and check the connection.",
           },
         ],
       }));
-      console.error('Live price update failed:', error);
+      console.error("Live price update failed:", error);
     } finally {
       quoteBusy.current = false;
     }
@@ -373,37 +378,37 @@ export function AppProvider({
       return;
 
     const validSymbols = [...new Set([...studySymbols, ...watchlist])]
-      .filter((symbol) => INSTRUMENTS[symbol]?.exchange === 'NSE')
+      .filter((symbol) => INSTRUMENTS[symbol]?.exchange === "NSE")
       .slice(0, 18);
 
     if (!validSymbols.length) return;
 
-    const indexSymbols = ['NIFTY', 'BANKNIFTY'].filter(
-      (symbol) => INSTRUMENTS[symbol]
+    const indexSymbols = ["NIFTY", "BANKNIFTY"].filter(
+      (symbol) => INSTRUMENTS[symbol],
     );
 
     const candleSymbols = Array.from(
-      new Set([...validSymbols, ...indexSymbols])
+      new Set([...validSymbols, ...indexSymbols]),
     );
 
     candleBusy.current = true;
     setCandleFeed((prev) => ({
       ...prev,
-      state: 'LOADING',
+      state: "LOADING",
       attemptedAt: new Date().toISOString(),
       errors: [],
     }));
     try {
-      const response = await fetch('/api/market/candles', {
-        method: 'POST',
+      const response = await fetch("/api/market/candles", {
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json',
+          "Content-Type": "application/json",
         },
-        cache: 'no-store',
+        cache: "no-store",
         signal: AbortSignal.timeout(55_000),
         body: JSON.stringify({
           symbols: candleSymbols,
-          interval: 'FIVE_MINUTE',
+          interval: "FIVE_MINUTE",
         }),
       });
 
@@ -413,18 +418,19 @@ export function AppProvider({
         setCandles({});
         setCandleFeed((prev) => ({
           ...prev,
-          state: 'ERROR',
+          state: "ERROR",
           errors: [
             {
-              symbol: 'ALL',
+              symbol: "ALL",
               message: String(
-                data.error || `Candle request failed (HTTP ${response.status}).`
+                data.error ||
+                  `Candle request failed (HTTP ${response.status}).`,
               ).slice(0, 250),
             },
           ],
         }));
         setCandleWarnings([
-          { symbol: 'ALL', error: data.error || 'Candle feed unavailable' },
+          { symbol: "ALL", error: data.error || "Candle feed unavailable" },
         ]);
         return;
       }
@@ -435,12 +441,12 @@ export function AppProvider({
         Object.keys(data.candles || {}).filter(
           (symbol) =>
             Array.isArray(data.candles[symbol]) &&
-            data.candles[symbol].length > 0
-        )
+            data.candles[symbol].length > 0,
+        ),
       );
       setCandleFeed((prev) => ({
         ...prev,
-        state: failures.length ? 'PARTIAL' : 'OK',
+        state: failures.length ? "PARTIAL" : "OK",
         receivedAt: new Date().toISOString(),
         errors: failures,
       }));
@@ -448,19 +454,19 @@ export function AppProvider({
       setCandleWarnings(data.errors || []);
     } catch (error) {
       setCandles({});
-      setCandleWarnings([{ symbol: 'ALL', error: 'Candle feed unavailable' }]);
+      setCandleWarnings([{ symbol: "ALL", error: "Candle feed unavailable" }]);
       setCandleFeed((prev) => ({
         ...prev,
-        state: 'ERROR',
+        state: "ERROR",
         errors: [
           {
-            symbol: 'ALL',
+            symbol: "ALL",
             message:
-              'Candle request failed or timed out. Refresh and check the connection.',
+              "Candle request failed or timed out. Refresh and check the connection.",
           },
         ],
       }));
-      console.error('Candle update failed:', error);
+      console.error("Candle update failed:", error);
     } finally {
       candleBusy.current = false;
     }
@@ -468,7 +474,7 @@ export function AppProvider({
 
   const updateCandles = useCallback(
     () => tryBackgroundCandleFeed(fetchCandles),
-    [fetchCandles]
+    [fetchCandles],
   );
 
   useEffect(() => {
@@ -494,12 +500,12 @@ export function AppProvider({
         refresh();
       }
     };
-    window.addEventListener('focus', resume);
-    document.addEventListener('visibilitychange', resume);
+    window.addEventListener("focus", resume);
+    document.addEventListener("visibilitychange", resume);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener('focus', resume);
-      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener("focus", resume);
+      document.removeEventListener("visibilitychange", resume);
     };
   }, [hydrated, autoRefresh, updatePrices, updateCandles]);
 
@@ -510,7 +516,7 @@ export function AppProvider({
 
     if (!INSTRUMENTS[upperSymbol]) {
       alert(
-        `${upperSymbol} is not available yet. Add its Angel token in lib/instruments.ts first.`
+        `${upperSymbol} is not available yet. Add its Angel token in lib/instruments.ts first.`,
       );
       return;
     }
@@ -532,7 +538,7 @@ export function AppProvider({
     setWatchlist((prev) => prev.filter((s) => s !== symbol));
   };
 
-  const addTrade = (tradeData: Omit<Trade, 'id' | 'date' | 'timestamp'>) => {
+  const addTrade = (tradeData: Omit<Trade, "id" | "date" | "timestamp">) => {
     const newTrade: Trade = {
       ...tradeData,
       id: Date.now().toString(36) + Math.random().toString(36).substr(2),
@@ -545,7 +551,7 @@ export function AppProvider({
 
   const updateTrade = (
     id: string,
-    updates: Partial<Omit<Trade, 'id' | 'date' | 'timestamp'>>
+    updates: Partial<Omit<Trade, "id" | "date" | "timestamp">>,
   ) => {
     setTrades((prev) =>
       prev.map((trade) =>
@@ -554,8 +560,8 @@ export function AppProvider({
               ...trade,
               ...updates,
             }
-          : trade
-      )
+          : trade,
+      ),
     );
   };
 
@@ -605,7 +611,7 @@ export const useApp = () => {
   const context = useContext(AppContext);
 
   if (context === undefined) {
-    throw new Error('useApp must be used within an AppProvider');
+    throw new Error("useApp must be used within an AppProvider");
   }
 
   return context;

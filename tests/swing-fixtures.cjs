@@ -23,6 +23,7 @@ const quote = {
   change: 0,
   tickSize: 0.01,
   instrumentAsOf: "2026-12-01",
+  master: require("./data-provenance-fixture.cjs").master(now.toISOString()),
   exchangeTime: now.toISOString(),
   lastUpdated: now.toISOString(),
 };

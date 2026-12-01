@@ -267,7 +267,12 @@ export async function fetchScannerData(
       const returned = (
         Array.isArray(result.quotes) ? result.quotes : []
       ).filter((q: any) => batch.includes(q.symbol));
-      for (const q of returned)
+      for (const q of returned) {
+        if (returned.filter((x: any) => x.symbol === q.symbol).length !== 1) {
+          delete data.quotes[q.symbol];
+          addError(q.symbol, "Ambiguous duplicate quote identity.");
+          continue;
+        }
         data.quotes[q.symbol] = {
           price: Number(q.price),
           change: Number(q.changePercent),
@@ -278,8 +283,15 @@ export async function fetchScannerData(
           tickSize: Number(q.tickSize),
           instrumentAsOf: q.instrumentAsOf,
           exchangeTime: q.exchangeTime,
+          tradeTime: q.tradeTime,
+          master: q.master,
+          qualityErrors: q.qualityErrors,
+          exchange: q.exchange,
+          token: q.token,
+          tradingSymbol: q.tradingSymbol,
           lastUpdated: q.lastUpdated,
         };
+      }
       for (const e of requestErrors(
         result,
         batch,
@@ -297,6 +309,16 @@ export async function fetchScannerData(
       for (const s of batch)
         addError(s, e instanceof Error ? e.message : "Quote fetch failed.");
     }
+    if (
+      Object.values(data.errors)
+        .flat()
+        .some((m) =>
+          /RATE_LIMIT|rate.?limit|too many requests|HTTP 429/i.test(m),
+        )
+    )
+      throw Error(
+        "Provider rate limit reached. Scan stopped; automatic scanning backs off.",
+      );
     onProgress({
       stage: "QUOTES",
       done: Math.min(offset + 15, symbols.length),
@@ -326,6 +348,11 @@ export async function fetchScannerQuote(
     signal,
     { ...defaults, ...overrides },
   );
+  if (
+    Array.isArray(result.quotes) &&
+    result.quotes.filter((q: any) => q.symbol === symbol).length > 1
+  )
+    throw Error("Ambiguous duplicate quote identity.");
   const q = Array.isArray(result.quotes)
     ? result.quotes.find((q: any) => q.symbol === symbol)
     : undefined;
@@ -342,6 +369,12 @@ export async function fetchScannerQuote(
     tickSize: Number(q.tickSize),
     instrumentAsOf: q.instrumentAsOf,
     exchangeTime: q.exchangeTime,
+    tradeTime: q.tradeTime,
+    master: q.master,
+    qualityErrors: q.qualityErrors,
+    exchange: q.exchange,
+    token: q.token,
+    tradingSymbol: q.tradingSymbol,
     lastUpdated: q.lastUpdated,
   };
 }

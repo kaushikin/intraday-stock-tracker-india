@@ -1,4 +1,6 @@
 "use client";
+import ReviewDataStatus from "@/components/ReviewDataStatus";
+import { cashDataProblem } from "@/lib/reviewDataStatus";
 import Link from "next/link";
 import { OutcomeJournalLink } from "@/components/OutcomeJournal";
 import ScanModeSwitch from "@/components/ScanModeSwitch";
@@ -217,14 +219,24 @@ export default function IntradayWorkspace({
     setNow(new Date());
     const timer = window.setInterval(() => setNow(new Date()), 5000);
     const hide = () => {
-      if (document.hidden) controller.current?.abort();
+      setNow(new Date());
+      if (document.hidden || navigator.onLine === false) {
+        controller.current?.abort();
+        setInvalidated("Review paused. Recheck data before a new plan.");
+      }
     };
     document.addEventListener("visibilitychange", hide);
+    window.addEventListener("offline", hide);
+    window.addEventListener("online", hide);
+    window.addEventListener("focus", hide);
     return () => {
       mounted.current = false;
       controller.current?.abort();
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("offline", hide);
+      window.removeEventListener("online", hide);
+      window.removeEventListener("focus", hide);
     };
   }, []);
   const run = useCallback(
@@ -548,6 +560,32 @@ export default function IntradayWorkspace({
   return (
     <div className="space-y-5 pb-12">
       <ScanModeSwitch mode="intraday" />
+      {!selected && (
+        <ReviewDataStatus
+          label="Latest scan data"
+          now={now || undefined}
+          feedTime={Object.values(snapshot?.data.quotes || {})[0]?.exchangeTime}
+          receivedAt={
+            Object.values(snapshot?.data.quotes || {})[0]?.lastUpdated
+          }
+          candleTime={snapshot?.data.candles.NIFTY?.at(-1)?.time}
+          completedAt={snapshot?.data.completedAt}
+          master={Object.values(snapshot?.data.quotes || {})[0]?.master}
+          problem={
+            invalidated ||
+            (!snapshot
+              ? "Run a scan, then select a share to review its data."
+              : busy
+                ? "Review in progress."
+                : cashDataProblem(
+                    Object.values(snapshot.data.quotes)[0],
+                    now || new Date(0),
+                  ))
+          }
+          onRecheck={() => void run()}
+          disabled={busy}
+        />
+      )}
       <nav aria-label="Intraday session" className="grid grid-cols-2 gap-2">
         {(
           [
@@ -581,7 +619,9 @@ export default function IntradayWorkspace({
           </p>
         </div>
       </header>
-      {!selected && <RadarPopup candidates={candidates} open={openManualPlan} />}
+      {!selected && (
+        <RadarPopup candidates={candidates} open={openManualPlan} />
+      )}
       <div hidden={!!selected} className="space-y-4">
         <section id="scanner-run" className={card}>
           <h2 className="text-lg font-semibold">Scan the market</h2>
@@ -765,6 +805,8 @@ export default function IntradayWorkspace({
             <ManualTradePlan
               key={`${selected}:${referencePlan.side}:${referencePlan.asOf}:${referencePlan.entry}:${referencePlan.stop}:${referencePlan.target}`}
               plan={referencePlan}
+              onRecheck={() => void run(selected)}
+              rechecking={busy}
               referenceOnly={referenceOnly}
               candles={
                 selectedDetail?.plan

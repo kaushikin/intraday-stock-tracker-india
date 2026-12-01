@@ -96,6 +96,11 @@ export async function fetchSwingQuote(
     { items: [{ symbol, exchange: "NSE", token: "resolve" }] },
     signal,
   );
+  if (
+    !Array.isArray(response.quotes) ||
+    response.quotes.filter((q: any) => q.symbol === symbol).length !== 1
+  )
+    throw Error("Exact quote missing or ambiguous.");
   const quote = response.quotes?.find(
     (q: { symbol: string }) => q.symbol === symbol,
   );
@@ -152,6 +157,7 @@ export async function fetchSwingRadarQuotes(
     for (const q of Array.isArray(value.quotes) ? value.quotes : [])
       if (
         batch.includes(q.symbol) &&
+        value.quotes.filter((x: any) => x.symbol === q.symbol).length === 1 &&
         !value.errors?.some(
           (e: { symbol?: string; symbols?: string[] }) =>
             (!e.symbol && !e.symbols) ||

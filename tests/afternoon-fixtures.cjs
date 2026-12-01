@@ -22,6 +22,7 @@ function bars() {
 }
 const quote = {
   ...f.quote,
+  master: require("./data-provenance-fixture.cjs").master(now.toISOString()),
   exchangeTime: now.toISOString(),
   lastUpdated: now.toISOString(),
 };

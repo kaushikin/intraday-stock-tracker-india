@@ -1,3 +1,4 @@
+import { adjacentSession } from "@/lib/tradingCalendar";
 import { NextRequest, NextResponse } from "next/server";
 import { getAngelCandleData } from "@/lib/angel";
 import { getCashInstruments } from "@/lib/cashInstruments";
@@ -32,6 +33,8 @@ export async function POST(req: NextRequest) {
     const now = new Date(),
       day = completedSession(now),
       instruments = await getCashInstruments();
+    let firstDay = day;
+    for (let n = 1; n < 100; n++) firstDay = adjacentSession(firstDay, -1);
     const candles: Record<string, DailyBar[]> = {},
       errors: { symbol: string; error: string }[] = [],
       ticks: Record<string, number> = {};
@@ -59,7 +62,7 @@ export async function POST(req: NextRequest) {
                   exchange: "NSE",
                   symboltoken: instrument.token,
                   interval: "ONE_DAY",
-                  fromdate: `${moveDay(day, -350)} 00:00`,
+                  fromdate: `${firstDay} 00:00`,
                   todate: `${day} 15:30`,
                 },
                 signal,
