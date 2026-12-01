@@ -7,6 +7,8 @@ import AlertToasts from "./AlertToasts";
 import BottomNav from "./BottomNav";
 import Disclaimer from "./Disclaimer";
 import MarketStatus from "./MarketStatus";
+import AppVersion from "./AppVersion";
+import ConnectionNotice from "./ConnectionNotice";
 import GoldPetalAlertGuard from "./GoldPetalAlertGuard";
 
 export default function AppShell({ children }: { children: ReactNode }) {
@@ -35,12 +37,13 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </a>
         <BottomNav />
         <div className="min-h-screen pb-24 lg:pb-8 lg:pl-64">
-          <header className="desk-topbar">
+          <header className="desk-topbar flex-wrap">
             <div>
               <p className="text-sm font-semibold">Intraday India</p>
               <p className="mt-0.5 text-xs text-slate-400">
                 Private paper-trading workspace
               </p>
+              <AppVersion />
             </div>
             {pathname.startsWith("/commodities") ? (
               <span className="text-xs text-teal-200">
@@ -49,6 +52,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             ) : (
               <MarketStatus />
             )}
+            <ConnectionNotice />
           </header>
           <main
             id="workspace-content"
