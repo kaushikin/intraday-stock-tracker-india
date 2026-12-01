@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
 import ScanModeSwitch from "@/components/ScanModeSwitch";
+import ManualTradePlan from "@/components/ManualTradePlan";
+import { intradayReferencePlan } from "@/lib/manualTradePlan";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getIndianMarketStatus,
@@ -321,6 +323,25 @@ export default function MarketPage() {
     () => (snapshot ? reportRows(snapshot, results) : savedReport?.rows || []),
     [snapshot, results, savedReport],
   );
+  const referencePlan =
+    snapshot && now && selected
+      ? intradayReferencePlan(
+          selected,
+          snapshot.data.candles[selected] || [],
+          snapshot.data.quotes[selected],
+          now,
+        )
+      : undefined;
+  function openManualPlan(symbol: string) {
+    setSelected(symbol);
+    setTimeout(
+      () =>
+        document
+          .getElementById("manual-trade-plan")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      50,
+    );
+  }
   function exportScan() {
     if (!snapshot) return;
     const text = JSON.stringify(
@@ -425,7 +446,8 @@ export default function MarketPage() {
           Nifty 50 scanner
         </h1>
         <p className="mt-2 text-sm text-slate-300">
-          Scan → see results → open a share.
+          Scan → open a trade plan → choose your quantity. Price loss, brokerage
+          and taxes are shown separately.
         </p>
         <nav
           aria-label="Scanner workflow"
@@ -567,6 +589,7 @@ export default function MarketPage() {
         saved={!snapshot && Boolean(savedReport)}
         busy={busy}
         completedAt={snapshot?.data.completedAt || savedReport?.completedAt}
+        openPlan={snapshot ? openManualPlan : undefined}
         renderDetails={
           snapshot
             ? (symbol) => {
@@ -576,6 +599,42 @@ export default function MarketPage() {
             : undefined
         }
       />
+      {selected && snapshot && (
+        <section id="manual-trade-plan" className="scanner-card scroll-mt-28">
+          <h2 className="text-xl font-semibold">Review {selected}</h2>
+          {referencePlan ? (
+            <ManualTradePlan
+              key={`${selected}:${referencePlan.asOf}:${referencePlan.entry}`}
+              plan={referencePlan}
+              referenceOnly={
+                busy ||
+                !!invalidated ||
+                !now ||
+                istDateKey(new Date(referencePlan.asOf)) !== istDateKey(now)
+              }
+            />
+          ) : (
+            <p className="mt-3 text-sm text-amber-200">
+              A plan needs three consecutive completed candles and a verified
+              tick size. Recheck the share to load usable chart data.
+            </p>
+          )}
+          {results
+            .find((r) => r.symbol === selected)
+            ?.reasons.map((reason) => (
+              <p className="mt-3 text-sm text-amber-200" key={reason}>
+                {reason}
+              </p>
+            ))}
+          <button
+            className="scanner-primary mt-4"
+            disabled={busy}
+            onClick={() => void run(selected)}
+          >
+            Refresh plan data
+          </button>
+        </section>
+      )}
       {storageMessage && (
         <p role="status" className="text-sm text-amber-200">
           {storageMessage}
@@ -583,7 +642,7 @@ export default function MarketPage() {
       )}
       <details id="scanner-budget" className={card}>
         <summary className="text-sm font-semibold">
-          Budget and cost assumptions{" "}
+          Optional journal: budget and cost assumptions{" "}
           <span className="mt-1 block font-normal text-slate-400">
             ₹{values.riskBudget} total risk · ₹{values.cash} available cash ·
             review or adjust
@@ -643,17 +702,27 @@ export default function MarketPage() {
         <AngelBudgetPanel scanBusy={busy} />
         <UpstoxComparisonPanel selected={selected} scanBusy={busy} now={now} />
       </details>
-      <ScannerJournal
-        selected={selected}
-        context={
-          snapshot && selected && !invalidated && !busy
-            ? { ...snapshot, symbol: selected }
-            : null
-        }
-        now={now}
-        scanBusy={busy}
-        recheck={() => void run(selected)}
-      />
+      <details className={card}>
+        <summary className="cursor-pointer text-sm font-semibold">
+          Optional rule-based paper journal
+        </summary>
+        <p className="mt-3 text-xs text-slate-400">
+          These existing rules and published-fee estimates are separate from
+          your manual trade plan. Manual quantities do not create journal
+          entries.
+        </p>
+        <ScannerJournal
+          selected={selected}
+          context={
+            snapshot && selected && !invalidated && !busy
+              ? { ...snapshot, symbol: selected }
+              : null
+          }
+          now={now}
+          scanBusy={busy}
+          recheck={() => void run(selected)}
+        />
+      </details>
       <details id="scanner-guide" className={card}>
         <summary className="font-semibold">
           Session guide &amp; ONGC practice demo

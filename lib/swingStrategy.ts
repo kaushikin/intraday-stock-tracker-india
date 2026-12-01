@@ -1,3 +1,4 @@
+import type { ManualTradePlan } from "./manualTradePlan";
 import type { CandleData, PriceData } from "@/contexts/AppContext";
 import {
   completedSession,
@@ -55,6 +56,7 @@ export type SwingResult = {
   plan?: SwingPlan;
   day?: string;
   close?: number;
+  reviewPlan?: ManualTradePlan;
 };
 
 export function normalizeDaily(raw: unknown, now = new Date()): DailyBar[] {
@@ -312,6 +314,26 @@ export function screenSwing(
       "Nearest prior daily resistance leaves at least twice the price risk before costs.",
       "Nearby resistance leaves insufficient room, or a prior target level could not be established.",
     );
+    // A valid chart still yields reference levels when qualification or sizing fails.
+    // Keep these separate from setup/plan, which authorize only the rule-based journal.
+    result.reviewPlan = {
+      version: 1,
+      symbol,
+      mode: "SWING",
+      asOf: last.time,
+      entry: trigger,
+      stop,
+      target:
+        target > trigger
+          ? target
+          : tickUp(trigger + 2 * (trigger - stop), tick),
+      tick,
+      ...(peaks.length ? { resistance } : {}),
+      basis:
+        target > trigger
+          ? "Entry one tick above the completed daily high; stop below the last three daily lows. Target uses the nearest prior resistance, capped at three daily volatility units. Rule failures remain visible."
+          : "Entry one tick above the completed daily high; stop below the last three daily lows. No prior resistance target was established. The displayed target is a calculated 2R scenario, not a price forecast.",
+    };
     if (failures.length)
       return { ...result, status: "SKIP", reasons: failures, passed };
     const setup: SwingSetup = {

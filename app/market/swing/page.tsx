@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import ScanModeSwitch from "@/components/ScanModeSwitch";
+import ManualTradePlan from "@/components/ManualTradePlan";
+import { validManualPlan } from "@/lib/manualTradePlan";
 import { runScannerFeed } from "@/lib/candleFeedLock";
 import {
   fetchSwingScan,
@@ -415,8 +417,8 @@ export default function SwingPage() {
           Swing · 3–5 trading days
         </h1>
         <p className="mt-3 text-sm text-slate-300">
-          Scan completed daily charts. See the reason. Review one share before
-          recording a paper entry.
+          Scan completed daily charts. Open a trade plan and choose your
+          quantity. Review price loss, brokerage and taxes separately.
         </p>
         <nav className="mt-4 flex flex-wrap gap-5 text-sm text-teal-200">
           <a href="#swing-results" className="underline">
@@ -471,8 +473,8 @@ export default function SwingPage() {
           )}
         </div>
         <p className="mt-3 text-sm text-slate-400">
-          Shared equity {money(account.equity)} · remaining planned risk{" "}
-          {money(account.riskBudget)} · one open cash position across modes.
+          Your quantity and loss planning are manual. The existing paper journal
+          keeps its own rules; it does not hide the plans shown here.
         </p>
       </section>
       <section id="swing-results" className="scanner-card scroll-mt-28">
@@ -486,12 +488,8 @@ export default function SwingPage() {
             {new Date(scan.checkedAt).toLocaleString("en-IN", {
               timeZone: "Asia/Kolkata",
             })}{" "}
-            IST ·{" "}
-            {
-              rows.filter((r) => r.status === "WATCH" || r.status === "REVIEW")
-                .length
-            }{" "}
-            daily setups fit the estimated budget
+            IST · {rows.filter((r) => validManualPlan(r.reviewPlan)).length}{" "}
+            chart plans available · qualification checks shown separately
           </p>
         )}
         {saved && (
@@ -607,7 +605,7 @@ export default function SwingPage() {
                     className="mt-4 min-h-11 text-sm font-medium text-teal-200 underline disabled:opacity-40"
                     onClick={() => choose(r.symbol)}
                   >
-                    Review {r.symbol}
+                    View plan {r.symbol}
                   </button>
                 </article>
               ))}
@@ -639,145 +637,174 @@ export default function SwingPage() {
               IST. Quote expires after 30 seconds.
             </p>
           )}
-          {setup && (
-            <p className="mt-4 text-sm">
-              Entry trigger {money(setup.trigger)} · stop {money(setup.stop)} ·
-              target {money(setup.target)} · valid {setup.validOn} only.
+          {validManualPlan(result.reviewPlan) ? (
+            <ManualTradePlan
+              key={`${selected}:${result.reviewPlan.asOf}:${result.reviewPlan.entry}:${result.reviewPlan.stop}:${result.reviewPlan.target}`}
+              plan={result.reviewPlan}
+              referenceOnly={
+                saved ||
+                busy ||
+                !clock ||
+                result.reviewPlan.asOf.slice(0, 10) !== istDateKey(now)
+              }
+            />
+          ) : (
+            <p className="mt-4 text-sm text-amber-200">
+              Recheck this share to prepare chart levels. A data problem must be
+              resolved before a plan can be shown.
             </p>
           )}
-          {review?.plan ? (
-            <Plan plan={review.plan} />
-          ) : (
-            result.plan && (
-              <>
-                <p className="mt-4 text-xs text-amber-200">
-                  Planning example at the trigger; not a current entry.
-                </p>
-                <Plan plan={result.plan} />
-              </>
-            )
-          )}
-          {setup && (
-            <details
-              className="mt-4 rounded-xl border border-slate-700 p-4"
-              open
-            >
-              <summary className="cursor-pointer font-semibold">
-                Broker, event and fee checks
-              </summary>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <NumberField
-                  label="Broker current share price (₹)"
-                  value={form.brokerPrice}
-                  onChange={(v) => setForm((f) => ({ ...f, brokerPrice: v }))}
-                />
-                <NumberField
-                  label={`Broker daily close for ${setup.day} (₹)`}
-                  value={form.brokerClose}
-                  onChange={(v) => setForm((f) => ({ ...f, brokerClose: v }))}
-                />
-                <NumberField
-                  label="Broker total delivery charges at stop (₹)"
-                  value={form.feeStop}
-                  onChange={(v) => setForm((f) => ({ ...f, feeStop: v }))}
-                />
-                <NumberField
-                  label="Broker total delivery charges at target (₹)"
-                  value={form.feeTarget}
-                  onChange={(v) => setForm((f) => ({ ...f, feeTarget: v }))}
-                />
-                <NumberField
-                  label="Extra round-trip account charges (₹)"
-                  value={extra}
-                  onChange={setExtra}
-                />
-              </div>
-              <p className="mt-3 text-xs text-slate-400">
-                Use Equity → Delivery → NSE in the broker calculator, and
-                include DP charges if excluded there. Do not copy the app’s
-                numbers as independent verification.
+          <details className="mt-5 rounded-xl border border-slate-700 p-4">
+            <summary className="cursor-pointer text-sm font-semibold">
+              Optional rule-based paper entry
+            </summary>
+            <p className="mt-3 text-xs text-slate-400">
+              This older journal keeps its original sizing and published-fee
+              rules. The manual plan above does not change or create its trades.
+            </p>
+            {setup && (
+              <p className="mt-4 text-sm">
+                Entry trigger {money(setup.trigger)} · stop {money(setup.stop)}{" "}
+                · target {money(setup.target)} · valid {setup.validOn} only.
               </p>
-              <a
-                className="mt-2 block text-sm text-teal-200 underline"
-                href="https://www.nseindia.in/companies-listing/corporate-filings-event-calendar"
-                target="_blank"
-                rel="noreferrer"
+            )}
+            {review?.plan ? (
+              <Plan plan={review.plan} />
+            ) : (
+              result.plan && (
+                <>
+                  <p className="mt-4 text-xs text-amber-200">
+                    Planning example at the trigger; not a current entry.
+                  </p>
+                  <Plan plan={result.plan} />
+                </>
+              )
+            )}
+            {setup && (
+              <details
+                className="mt-4 rounded-xl border border-slate-700 p-4"
+                open
               >
-                Open NSE event calendar
-              </a>
-              <label className="mt-4 flex gap-3 text-sm">
-                <input
-                  type="checkbox"
-                  checked={form.eventsClear}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, eventsClear: e.target.checked }))
-                  }
-                />
-                I checked announced results/events through day 5; no known event
-                conflicts with this plan.
-              </label>
-              <label className="mt-3 flex gap-3 text-sm">
-                <input
-                  type="checkbox"
-                  checked={form.historyChecked}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, historyChecked: e.target.checked }))
-                  }
-                />
-                I compared the daily history and checked splits, bonuses and
-                other corporate actions.
-              </label>
-              <label className="mt-3 block text-sm">
-                Sources, fee differences and supervision notes
-                <textarea
-                  className={input}
-                  maxLength={2000}
-                  value={form.notes}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, notes: e.target.value }))
-                  }
-                />
-              </label>
-            </details>
-          )}
-          <div className="mt-4 space-y-2" aria-label="Paper entry checks">
-            {[...new Set(blocked)].map((r) => (
-              <p className="text-sm text-amber-200" key={r}>
-                {r}
-              </p>
-            ))}
-          </div>
-          <button
-            className="scanner-primary mt-4"
-            disabled={busy || !setup || blocked.length > 0 || !clock}
-            onClick={() =>
-              void action(async () => {
-                if (
-                  !setup ||
-                  saved ||
-                  document.hidden ||
-                  result.status === "SKIP" ||
-                  result.status === "DATA"
-                )
-                  throw new Error("Run a current setup review first.");
-                await journal.transact(
-                  (b, other) =>
-                    openSwingPosition(
-                      b,
-                      other,
-                      setup,
-                      quotes[selected],
-                      evidence,
-                      Number(extra),
-                    ),
-                  true,
-                );
-                setForm(blank());
-              }, "Swing paper entry saved. No broker order was sent.")
-            }
-          >
-            Record swing paper entry
-          </button>
+                <summary className="cursor-pointer font-semibold">
+                  Broker, event and fee checks
+                </summary>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <NumberField
+                    label="Broker current share price (₹)"
+                    value={form.brokerPrice}
+                    onChange={(v) => setForm((f) => ({ ...f, brokerPrice: v }))}
+                  />
+                  <NumberField
+                    label={`Broker daily close for ${setup.day} (₹)`}
+                    value={form.brokerClose}
+                    onChange={(v) => setForm((f) => ({ ...f, brokerClose: v }))}
+                  />
+                  <NumberField
+                    label="Broker total delivery charges at stop (₹)"
+                    value={form.feeStop}
+                    onChange={(v) => setForm((f) => ({ ...f, feeStop: v }))}
+                  />
+                  <NumberField
+                    label="Broker total delivery charges at target (₹)"
+                    value={form.feeTarget}
+                    onChange={(v) => setForm((f) => ({ ...f, feeTarget: v }))}
+                  />
+                  <NumberField
+                    label="Extra round-trip account charges (₹)"
+                    value={extra}
+                    onChange={setExtra}
+                  />
+                </div>
+                <p className="mt-3 text-xs text-slate-400">
+                  Use Equity → Delivery → NSE in the broker calculator, and
+                  include DP charges if excluded there. Do not copy the app’s
+                  numbers as independent verification.
+                </p>
+                <a
+                  className="mt-2 block text-sm text-teal-200 underline"
+                  href="https://www.nseindia.in/companies-listing/corporate-filings-event-calendar"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open NSE event calendar
+                </a>
+                <label className="mt-4 flex gap-3 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={form.eventsClear}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, eventsClear: e.target.checked }))
+                    }
+                  />
+                  I checked announced results/events through day 5; no known
+                  event conflicts with this plan.
+                </label>
+                <label className="mt-3 flex gap-3 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={form.historyChecked}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        historyChecked: e.target.checked,
+                      }))
+                    }
+                  />
+                  I compared the daily history and checked splits, bonuses and
+                  other corporate actions.
+                </label>
+                <label className="mt-3 block text-sm">
+                  Sources, fee differences and supervision notes
+                  <textarea
+                    className={input}
+                    maxLength={2000}
+                    value={form.notes}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, notes: e.target.value }))
+                    }
+                  />
+                </label>
+              </details>
+            )}
+            <div className="mt-4 space-y-2" aria-label="Paper entry checks">
+              {[...new Set(blocked)].map((r) => (
+                <p className="text-sm text-amber-200" key={r}>
+                  {r}
+                </p>
+              ))}
+            </div>
+            <button
+              className="scanner-primary mt-4"
+              disabled={busy || !setup || blocked.length > 0 || !clock}
+              onClick={() =>
+                void action(async () => {
+                  if (
+                    !setup ||
+                    saved ||
+                    document.hidden ||
+                    result.status === "SKIP" ||
+                    result.status === "DATA"
+                  )
+                    throw new Error("Run a current setup review first.");
+                  await journal.transact(
+                    (b, other) =>
+                      openSwingPosition(
+                        b,
+                        other,
+                        setup,
+                        quotes[selected],
+                        evidence,
+                        Number(extra),
+                      ),
+                    true,
+                  );
+                  setForm(blank());
+                }, "Swing paper entry saved. No broker order was sent.")
+              }
+            >
+              Record swing paper entry
+            </button>
+          </details>
         </section>
       )}
       <section id="swing-journal" className="scanner-card scroll-mt-28">
@@ -943,7 +970,9 @@ export default function SwingPage() {
             session before the next market open.
           </li>
           <li>
-            Watch = daily setup and estimated costs pass. Ready for review = a
+            Open View plan on any share with usable chart data. Choose your own
+            quantity; the calculator shows costs and loss without a fixed loss
+            cap. Watch = the separate journal rules pass. Ready for review = a
             fresh quote also meets the trigger. Neither means a guaranteed rise.
           </li>
           <li>
@@ -961,7 +990,8 @@ export default function SwingPage() {
             observed price, including any gap—not an invented stop fill.
           </li>
           <li>
-            ₹50 is planned risk, not a guaranteed loss ceiling. One open cash
+            The optional rule-based journal retains its ₹50 planned-risk
+            setting. It does not limit the manual planner. One open cash
             position is shared with Intraday and Practice. Refresh other app
             tabs before using this update.
           </li>

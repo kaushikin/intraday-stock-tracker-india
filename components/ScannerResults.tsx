@@ -1,19 +1,19 @@
-'use client';
-import { useMemo, useState, type ReactNode } from 'react';
-import type { ScanReportRow } from '@/lib/scannerReport';
-import { displayTime } from './DataStatusPanel';
+"use client";
+import { useMemo, useState, type ReactNode } from "react";
+import type { ScanReportRow } from "@/lib/scannerReport";
+import { displayTime } from "./DataStatusPanel";
 
 const names = {
-  SHORTLIST: 'Fits budget',
-  WATCH: 'Rules not met',
-  UNAVAILABLE: 'Needs fresh data',
-  CLOSED: 'Outside entry hours',
+  SHORTLIST: "Fits budget",
+  WATCH: "Rules not met",
+  UNAVAILABLE: "Needs fresh data",
+  CLOSED: "Outside entry hours",
 };
 const colors = {
-  SHORTLIST: 'border-teal-700 bg-teal-950/40 text-teal-200',
-  WATCH: 'border-slate-600 bg-slate-800 text-slate-200',
-  UNAVAILABLE: 'border-amber-800 bg-amber-950/30 text-amber-200',
-  CLOSED: 'border-slate-700 bg-slate-900 text-slate-300',
+  SHORTLIST: "border-teal-700 bg-teal-950/40 text-teal-200",
+  WATCH: "border-slate-600 bg-slate-800 text-slate-200",
+  UNAVAILABLE: "border-amber-800 bg-amber-950/30 text-amber-200",
+  CLOSED: "border-slate-700 bg-slate-900 text-slate-300",
 };
 const order = { SHORTLIST: 0, WATCH: 1, UNAVAILABLE: 2, CLOSED: 3 };
 type Props = {
@@ -22,6 +22,7 @@ type Props = {
   busy: boolean;
   completedAt?: string;
   renderDetails?: (symbol: string) => ReactNode;
+  openPlan?: (symbol: string) => void;
 };
 export default function ScannerResults({
   rows,
@@ -29,9 +30,10 @@ export default function ScannerResults({
   busy,
   completedAt,
   renderDetails,
+  openPlan,
 }: Props) {
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<ScanReportRow['status'] | 'ALL'>('ALL');
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<ScanReportRow["status"] | "ALL">("ALL");
   const counts = useMemo(
     () =>
       rows.reduce(
@@ -39,26 +41,26 @@ export default function ScannerResults({
           total[row.status]++;
           return total;
         },
-        { SHORTLIST: 0, WATCH: 0, UNAVAILABLE: 0, CLOSED: 0 }
+        { SHORTLIST: 0, WATCH: 0, UNAVAILABLE: 0, CLOSED: 0 },
       ),
-    [rows]
+    [rows],
   );
   const visible = useMemo(
     () =>
       rows
         .filter(
           (row) =>
-            (filter === 'ALL' || row.status === filter) &&
+            (filter === "ALL" || row.status === filter) &&
             `${row.symbol} ${row.name}`
               .toLowerCase()
-              .includes(query.trim().toLowerCase())
+              .includes(query.trim().toLowerCase()),
         )
         .sort(
           (a, b) =>
             order[a.status] - order[b.status] ||
-            a.symbol.localeCompare(b.symbol)
+            a.symbol.localeCompare(b.symbol),
         ),
-    [rows, query, filter]
+    [rows, query, filter],
   );
   return (
     <section
@@ -69,17 +71,17 @@ export default function ScannerResults({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">
-            {saved ? 'Last saved scan' : 'Scan results'}
+            {saved ? "Last saved scan" : "Scan results"}
           </h2>
           <p className="mt-1 text-xs text-slate-400">
             {rows.length
               ? `All ${rows.length} results`
-              : 'Your scanned shares will appear here'}
+              : "Your scanned shares will appear here"}
             {completedAt && ` · fetched ${displayTime(completedAt)}`}
           </p>
         </div>
         <span className="rounded-lg border border-slate-700 px-3 py-2 text-sm">
-          {saved ? 'Matched at that scan' : 'Shortlist'} · {counts.SHORTLIST}
+          {saved ? "Matched at that scan" : "Shortlist"} · {counts.SHORTLIST}
         </span>
       </div>
       {saved && (
@@ -101,36 +103,36 @@ export default function ScannerResults({
       {!rows.length ? (
         <p className="mt-4 text-sm text-slate-300">
           {busy
-            ? 'Building the scan; no candidates are approved while it is incomplete.'
-            : 'Run a scan to evaluate the current official Nifty 50 list.'}
+            ? "Building the scan; no candidates are approved while it is incomplete."
+            : "Run a scan to evaluate the current official Nifty 50 list."}
         </p>
       ) : (
         <>
           {!counts.SHORTLIST && !saved && !busy && (
             <p className="mt-3 text-sm text-slate-300" role="status">
               {counts.CLOSED === rows.length
-                ? 'Outside the entry window. This is a feed check only.'
+                ? "Outside the entry window. This is a feed check only."
                 : counts.UNAVAILABLE === rows.length
-                  ? 'All results need fresh data. Check the reasons below and recheck a share.'
-                  : 'No share currently fits every rule. Every scanned share and its reason is shown below.'}
+                  ? "All results need fresh data. Check the reasons below and recheck a share."
+                  : "No share currently fits every rule. Every scanned share and its reason is shown below."}
             </p>
           )}
           <div
             className="mt-4 flex flex-wrap gap-2"
             role="group"
-            aria-label={saved ? 'Filter saved results' : 'Filter scan results'}
+            aria-label={saved ? "Filter saved results" : "Filter scan results"}
           >
             {(
-              ['ALL', 'SHORTLIST', 'WATCH', 'UNAVAILABLE', 'CLOSED'] as const
+              ["ALL", "SHORTLIST", "WATCH", "UNAVAILABLE", "CLOSED"] as const
             ).map((value) => (
               <button
                 key={value}
                 type="button"
                 aria-pressed={filter === value}
-                className={`rounded-lg border px-3 py-2 text-xs font-medium ${filter === value ? 'border-teal-400 bg-teal-950 text-teal-100' : 'border-slate-700 text-slate-300'}`}
+                className={`rounded-lg border px-3 py-2 text-xs font-medium ${filter === value ? "border-teal-400 bg-teal-950 text-teal-100" : "border-slate-700 text-slate-300"}`}
                 onClick={() => setFilter(value)}
               >
-                {value === 'ALL'
+                {value === "ALL"
                   ? `All (${rows.length})`
                   : `${names[value]} (${counts[value]})`}
               </button>
@@ -148,7 +150,7 @@ export default function ScannerResults({
           </label>
           <p className="my-3 text-xs text-slate-400" role="status">
             Showing {visible.length} of {rows.length} shares
-            {saved ? ' from the saved scan' : ''}.
+            {saved ? " from the saved scan" : ""}.
           </p>
           {!visible.length && (
             <div className="rounded-lg border border-slate-700 p-4 text-sm text-slate-300">
@@ -156,8 +158,8 @@ export default function ScannerResults({
               <button
                 type="button"
                 onClick={() => {
-                  setFilter('ALL');
-                  setQuery('');
+                  setFilter("ALL");
+                  setQuery("");
                 }}
                 className="ml-2 text-teal-300 underline"
               >
@@ -177,7 +179,7 @@ export default function ScannerResults({
                   <span
                     className={`rounded-md border px-2 py-1 text-[11px] ${colors[row.status]}`}
                   >
-                    {saved ? 'At scan: ' : ''}
+                    {saved ? "At scan: " : ""}
                     {names[row.status]}
                   </span>
                 </div>
@@ -185,15 +187,24 @@ export default function ScannerResults({
                 <p className="mt-3 text-sm">
                   {row.price !== undefined
                     ? `Last fetched price ₹${row.price.toFixed(2)}`
-                    : 'Price unavailable'}
+                    : "Price unavailable"}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
                   Exchange {displayTime(row.exchangeTime)}
                 </p>
                 <p className="mt-3 break-words text-sm leading-relaxed text-slate-300">
                   {row.reason ||
-                    'Fits estimated budget. Verify data and charges before reviewing a paper entry.'}
+                    "Fits estimated budget. Verify data and charges before reviewing a paper entry."}
                 </p>
+                {openPlan && (
+                  <button
+                    className="mt-3 min-h-11 text-sm font-semibold text-teal-200 underline"
+                    disabled={busy}
+                    onClick={() => openPlan(row.symbol)}
+                  >
+                    View plan {row.symbol}
+                  </button>
+                )}
                 {renderDetails && (
                   <details className="mt-3 border-t border-slate-800 pt-3">
                     <summary className="cursor-pointer text-sm text-teal-200">
