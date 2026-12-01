@@ -1,14 +1,10 @@
 import type { PriceData } from "@/contexts/AppContext";
 import type { ManualTradePlan } from "./manualTradePlan";
 import { assessPlan, type PlanEvidence } from "./planAssessment";
-import {
-  isFreshSignalWindowOpenIST,
-  isIndianMarketOpen,
-  getISTMinutes,
-  istDateKey,
-} from "./marketHours";
+import { isIndianMarketOpen, getISTMinutes, istDateKey } from "./marketHours";
 
-export type RadarMode = "INTRADAY" | "SWING";
+import { intradayWindow } from "./intradaySession";
+export type RadarMode = "INTRADAY" | "AFTERNOON" | "SWING";
 export type RadarCandidate = {
   id: string;
   symbol: string;
@@ -22,8 +18,8 @@ export type RadarCandidate = {
   reason: string;
 };
 export function radarWindow(mode: RadarMode, now = new Date()) {
-  return mode === "INTRADAY"
-    ? isFreshSignalWindowOpenIST(now)
+  return mode !== "SWING"
+    ? intradayWindow(mode, now)
     : isIndianMarketOpen(now) && getISTMinutes(now) < 920;
 }
 // A radar candidate is a verified chart pattern to review, not an entry approval.
@@ -51,7 +47,7 @@ export function radarCandidate(
   if (assessment.checks.some((c) => required.includes(c.label) && !c.ok))
     return null;
   const expiry =
-    plan.mode === "INTRADAY"
+    plan.mode !== "SWING"
       ? evidence.expiresAt!
       : `${evidence.validOn}T15:20:00+05:30`;
   return {

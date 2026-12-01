@@ -7,7 +7,7 @@ import { estimateDeliveryCharges } from "./deliveryCharges";
 export type ManualTradePlan = {
   version: 1;
   symbol: string;
-  mode: "INTRADAY" | "SWING";
+  mode: "INTRADAY" | "AFTERNOON" | "SWING";
   side?: "BUY" | "SELL";
   asOf: string;
   entry: number;
@@ -25,14 +25,14 @@ export function validManualPlan(value: unknown): value is ManualTradePlan {
     !!p &&
     p.version === 1 &&
     /^[A-Z0-9][A-Z0-9&.-]{0,29}$/.test(p.symbol) &&
-    ["INTRADAY", "SWING"].includes(p.mode) &&
+    ["INTRADAY", "AFTERNOON", "SWING"].includes(p.mode) &&
     Number.isFinite(Date.parse(p.asOf)) &&
     [p.entry, p.stop, p.target, p.tick].every(
       (n) => Number.isFinite(n) && n > 0,
     ) &&
     (p.side === undefined ||
       p.side === "BUY" ||
-      (p.side === "SELL" && p.mode === "INTRADAY")) &&
+      (p.side === "SELL" && p.mode !== "SWING")) &&
     (p.side === "SELL"
       ? p.stop > p.entry && p.entry > p.target
       : p.entry > p.stop && p.target > p.entry) &&
@@ -53,6 +53,7 @@ export function intradayReferencePlan(
   quote: PriceData | undefined,
   now = new Date(),
   side: "BUY" | "SELL" = "BUY",
+  mode: "INTRADAY" | "AFTERNOON" = "INTRADAY",
 ): ManualTradePlan | undefined {
   const tick = quote?.tickSize;
   if (!tick || !Number.isFinite(tick) || tick <= 0) return;
@@ -90,7 +91,7 @@ export function intradayReferencePlan(
   const p: ManualTradePlan = {
     version: 1,
     symbol,
-    mode: "INTRADAY",
+    mode,
     side,
     asOf: last.time,
     entry,
@@ -127,7 +128,7 @@ export function manualPlanCosts(
   side: "BUY" | "SELL" = "BUY",
 ) {
   if (
-    (mode !== "INTRADAY" && mode !== "SWING") ||
+    !["INTRADAY", "AFTERNOON", "SWING"].includes(mode) ||
     !["BUY", "SELL"].includes(side) ||
     (mode === "SWING" && side === "SELL")
   )

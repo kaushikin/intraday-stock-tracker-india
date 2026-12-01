@@ -113,6 +113,7 @@ test("short assessment gates quotes, bid depth, costs, edited levels, saved refe
       reward,
       reference,
       edited,
+      money.totalLoss,
     );
   assert.equal(check().action, "SELL / SHORT SETUP");
   assert.equal(check({ bidQuantity: 99 }).action, "WAIT");

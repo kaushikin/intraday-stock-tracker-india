@@ -58,7 +58,7 @@ const sample = () => ({
 });
 const button = (node, text) =>
   [...node.querySelectorAll("button")].find((b) => b.textContent === text);
-async function mount(t) {
+async function mount(t, page = Page) {
   const el = document.createElement("div");
   document.body.appendChild(el);
   const root = createRoot(el);
@@ -75,7 +75,7 @@ async function mount(t) {
     hidden = false;
     currentTime = f.now.getTime();
   });
-  await act(async () => root.render(React.createElement(Page)));
+  await act(async () => root.render(React.createElement(page)));
   return el;
 }
 async function change(el, label, value) {
@@ -378,4 +378,73 @@ test("short radar uses its own bearish strategy and exact chart levels; editing 
     /entry ₹197.79, stop ₹205.01, target ₹176.13/,
   );
   assert.equal(localStorage.getItem("scanner_paper_journal_v1"), null);
+});
+
+test("afternoon scan shows cost WAIT, saves only an explicit plan, deduplicates and leaves other modes untouched", async (t) => {
+  const af = require("./afternoon-fixtures.cjs");
+  currentTime = af.now.getTime();
+  const protectedKeys = [
+    "paper_trading_book_v1",
+    "scanner_paper_journal_v1",
+    "swing_paper_journal_v1",
+    "my_review_list_intraday_v1",
+    "scanner_last_report_v1",
+  ];
+  protectedKeys.forEach((k) => localStorage.setItem(k, "preserve"));
+  const originalLocks = navigator.locks;
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: { request: async (name, ...args) => args.at(-1)({ name }) },
+  });
+  t.after(() =>
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: originalLocks,
+    }),
+  );
+  const Page = require("../app/market/afternoon/page.tsx").default;
+  const el = await mount(t, Page);
+  feeds.fetchScannerData = async () => ({
+    quotes: { SBIN: af.quote },
+    candles: { SBIN: af.bars(), NIFTY: af.bars() },
+    errors: {},
+    completedAt: af.now.toISOString(),
+  });
+  assert.match(el.textContent, /Afternoon paper test/);
+  assert.doesNotMatch(el.textContent, /Optional rule-based paper journal/);
+  assert.ok(button(el, "Start auto"));
+  await click(el, "Scan Nifty 50");
+  assert.match(el.textContent, /Buy radar/);
+  assert.ok(localStorage.getItem("scanner_afternoon_last_report_v1"));
+  await click(el, "View plan SBIN");
+  await change(el, "Your quantity (shares)", "10");
+  assert.match(
+    el.querySelector('[aria-label="Manual plan for SBIN"]').textContent,
+    /WAIT · costs leave too little reward/,
+  );
+  assert.equal(button(el, "Save paper plan").disabled, true);
+  await change(el, "Your quantity (shares)", "100");
+  assert.equal(button(el, "Save paper plan").disabled, false);
+  await click(el, "Save paper plan");
+  await click(el, "Save paper plan");
+  const log = JSON.parse(localStorage.getItem("afternoon_paper_plans_v1"));
+  assert.equal(log.length, 1);
+  assert.equal(log[0].status, "PLANNED");
+  assert.equal(log[0].plan.mode, "AFTERNOON");
+  assert.match(el.textContent, /already in the paper log/);
+  await click(el, "Save SBIN");
+  assert.equal(
+    JSON.parse(localStorage.getItem("my_review_list_afternoon_v1")).items[0]
+      .symbol,
+    "SBIN",
+  );
+  for (const key of protectedKeys)
+    assert.equal(localStorage.getItem(key), "preserve", key);
+  currentTime += 31000;
+  await click(el, "Save paper plan");
+  assert.match(el.textContent, /needs a fresh recheck/);
+  assert.equal(
+    JSON.parse(localStorage.getItem("afternoon_paper_plans_v1")).length,
+    1,
+  );
 });

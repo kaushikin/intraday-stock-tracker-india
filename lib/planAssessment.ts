@@ -1,16 +1,17 @@
 import type { CandleData, PriceData } from "@/contexts/AppContext";
 import { completedCandles, quoteProblem } from "./marketDataQuality";
-import { findScanner3RSetup } from "./paperStrategy";
+import { findScanner3RSetup, findAfternoonSetup } from "./paperStrategy";
 import { findIntradayShortSetup, trendDirection } from "./intradayShort";
 import { intradayReferencePlan, type ManualTradePlan } from "./manualTradePlan";
-import {
-  isFreshSignalWindowOpenIST,
-  isIndianMarketOpen,
-  getISTMinutes,
-  istDateKey,
-} from "./marketHours";
+import { isIndianMarketOpen, getISTMinutes, istDateKey } from "./marketHours";
 import { completedSession } from "./swingCalendar";
 import type { SwingResult } from "./swingStrategy";
+
+import {
+  intradayWindow,
+  intradayHours,
+  type IntradayMode,
+} from "./intradaySession";
 
 export type PlanEvidence = {
   qualified: boolean;
@@ -27,23 +28,30 @@ export function intradayPlanDetails(
   quote: PriceData | undefined,
   at: Date,
   errors: string[] = [],
+  mode: IntradayMode = "INTRADAY",
 ) {
   const candles = completedCandles(raw, at),
     index = completedCandles(indexRaw, at);
-  const buy = findScanner3RSetup(symbol, raw, indexRaw, quote, at),
-    short = findIntradayShortSetup(symbol, raw, indexRaw, quote, at);
+  const buy = (mode === "AFTERNOON" ? findAfternoonSetup : findScanner3RSetup)(
+      symbol,
+      raw,
+      indexRaw,
+      quote,
+      at,
+    ),
+    short = findIntradayShortSetup(symbol, raw, indexRaw, quote, at, mode);
   const found = errors.length ? undefined : buy.setup || short.setup;
   const stockTrend = trendDirection(candles),
     indexTrend = trendDirection(index);
   const side =
     found?.side ||
     (stockTrend === "DOWN" && indexTrend === "DOWN" ? "SELL" : "BUY");
-  const reference = intradayReferencePlan(symbol, raw, quote, at, side);
+  const reference = intradayReferencePlan(symbol, raw, quote, at, side, mode);
   const plan: ManualTradePlan | undefined = found
     ? {
         version: 1,
         symbol,
-        mode: "INTRADAY",
+        mode,
         side,
         asOf: found.barTime,
         entry: found.entry,
@@ -105,20 +113,21 @@ export function assessPlan(
   netReward: number | undefined,
   referenceOnly = false,
   edited = false,
+  totalLoss?: number,
 ) {
   const side = plan.side || "BUY",
     checks: PlanCheck[] = [];
   const check = (label: string, ok: boolean, detail: string) =>
     checks.push({ label, ok, detail });
   const open =
-    plan.mode === "INTRADAY"
-      ? isFreshSignalWindowOpenIST(now)
+    plan.mode !== "SWING"
+      ? intradayWindow(plan.mode, now)
       : isIndianMarketOpen(now) && getISTMinutes(now) < 920;
   check(
     "Entry window",
     open,
-    plan.mode === "INTRADAY"
-      ? "09:45–11:15 IST, same-day research."
+    plan.mode !== "SWING"
+      ? `${intradayHours(plan.mode)} IST, same-day paper research.`
       : "Regular session before 15:20 IST.",
   );
   const problem = quoteProblem(quote, now);
@@ -142,7 +151,7 @@ export function assessPlan(
   let valid = false;
   try {
     valid =
-      plan.mode === "INTRADAY"
+      plan.mode !== "SWING"
         ? !!evidence?.expiresAt &&
           Date.parse(plan.asOf) <= now.getTime() &&
           now.getTime() < Date.parse(evidence.expiresAt) &&
@@ -156,7 +165,7 @@ export function assessPlan(
   check(
     "Plan validity",
     valid,
-    plan.mode === "INTRADAY"
+    plan.mode !== "SWING"
       ? "The pattern expires two bars after confirmation."
       : `Uses a completed daily candle; valid session ${evidence?.validOn || "not established"}.`,
   );
@@ -216,6 +225,16 @@ export function assessPlan(
     netReward === undefined
       ? "Complete the calculator."
       : `Estimated net target result ₹${netReward.toFixed(2)}.`,
+  );
+  check(
+    "After-cost reward / risk",
+    Number.isFinite(netReward) &&
+      Number.isFinite(totalLoss) &&
+      Number(totalLoss) > 0 &&
+      Number(netReward) > Number(totalLoss),
+    totalLoss === undefined || netReward === undefined
+      ? "Enter quantity and costs to compare net gain with total planned loss."
+      : `Net target ₹${netReward.toFixed(2)} versus total planned loss ₹${totalLoss.toFixed(2)}. Net reward must exceed loss; do not enlarge quantity or move the stop just to pass.`,
   );
   const pass = checks.every((c) => c.ok),
     needsData = open && (!!problem || referenceOnly || !book);

@@ -161,3 +161,49 @@ test("a second tab respects the completed-scan cooldown; rejected reads back off
   await act(async () => tick());
   assert.equal(calls, 2);
 });
+
+test("afternoon auto uses its own cooldown, waits until 13:00 and stops at 14:45 or when hidden", async (t) => {
+  now = Date.parse("2026-12-02T12:59:59+05:30");
+  hidden = false;
+  online = true;
+  localStorage.clear();
+  const el = document.createElement("div"),
+    root = createRoot(el);
+  let calls = 0;
+  t.after(async () => {
+    await act(async () => root.unmount());
+    localStorage.clear();
+  });
+  await act(async () =>
+    root.render(
+      React.createElement(Harness, {
+        mode: "AFTERNOON",
+        busy: false,
+        reviewing: false,
+        failed: false,
+        run: async () => {
+          calls++;
+        },
+      }),
+    ),
+  );
+  await act(async () => api.setEnabled(true));
+  await act(async () => tick());
+  assert.equal(calls, 0);
+  now += 1001;
+  await act(async () => tick());
+  assert.equal(calls, 1);
+  assert.ok(localStorage.getItem("stock_radar_scan_afternoon_v1"));
+  assert.equal(localStorage.getItem("stock_radar_scan_intraday_v1"), null);
+  now += 300001;
+  hidden = true;
+  await act(async () => tick());
+  assert.equal(calls, 1);
+  hidden = false;
+  await act(async () => tick());
+  assert.equal(calls, 2);
+  now = Date.parse("2026-12-02T14:45:00+05:30");
+  await act(async () => tick());
+  assert.equal(calls, 2);
+  assert.equal(api.status, "Waiting for entry hours");
+});

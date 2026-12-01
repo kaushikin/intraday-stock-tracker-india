@@ -7,13 +7,20 @@ import {
   completedCandles,
   quoteProblem,
 } from "./marketDataQuality";
-import { isFreshSignalWindowOpenIST, istDateKey } from "./marketHours";
+import { istDateKey } from "./marketHours";
 
+import {
+  intradayWindow,
+  intradayHours,
+  intradayExpiry,
+  type IntradayMode,
+} from "./intradaySession";
+export const AFTERNOON_SHORT_VERSION = "afternoon-short-pullback-3r-v1";
 export const SHORT_VERSION = "intraday-short-pullback-3r-v1";
 export type ShortSetup = {
   symbol: string;
   side: "SELL";
-  version: typeof SHORT_VERSION;
+  version: typeof SHORT_VERSION | typeof AFTERNOON_SHORT_VERSION;
   barTime: string;
   createdAt: string;
   expiresAt: string;
@@ -38,13 +45,18 @@ export function findIntradayShortSetup(
   indexRaw: CandleData[],
   quote: PriceData | undefined,
   now = new Date(),
+  mode: IntradayMode = "INTRADAY",
 ): { setup?: ShortSetup; reasons: string[]; dataReady: boolean } {
+  const version =
+    mode === "AFTERNOON" ? AFTERNOON_SHORT_VERSION : SHORT_VERSION;
   const fail = (reason: string, dataReady = false) => ({
     reasons: [reason],
     dataReady,
   });
-  if (!isFreshSignalWindowOpenIST(now))
-    return fail("Short research entries use the 09:45–11:15 IST window.");
+  if (!intradayWindow(mode, now))
+    return fail(
+      `Short research entries use the ${intradayHours(mode)} IST window.`,
+    );
   const bars = completedCandles(raw, now),
     index = completedCandles(indexRaw, now);
   const issue =
@@ -74,7 +86,7 @@ export function findIntradayShortSetup(
       closesAt = Date.parse(c.time) + BAR_MS;
     if (
       now.getTime() >= closesAt + 2 * BAR_MS ||
-      !isFreshSignalWindowOpenIST(new Date(closesAt))
+      !intradayWindow(mode, new Date(closesAt))
     )
       continue;
     if (
@@ -148,10 +160,10 @@ export function findIntradayShortSetup(
       setup: {
         symbol,
         side: "SELL",
-        version: SHORT_VERSION,
+        version,
         barTime: c.time,
         createdAt: new Date(closesAt).toISOString(),
-        expiresAt: new Date(closesAt + 2 * BAR_MS).toISOString(),
+        expiresAt: intradayExpiry(mode, closesAt),
         entry,
         stop,
         target,

@@ -1,7 +1,7 @@
 import type { CandleData } from "@/contexts/AppContext";
 import { validManualPlan, type ManualTradePlan } from "./manualTradePlan";
 
-export type ReviewMode = "INTRADAY" | "SWING";
+export type ReviewMode = "INTRADAY" | "AFTERNOON" | "SWING";
 export const REVIEW_LIMIT = 5;
 export const reviewKey = (mode: ReviewMode) =>
   `my_review_list_${mode.toLowerCase()}_v1`;

@@ -1,4 +1,5 @@
 "use client";
+import { saveAfternoonPlan } from "@/lib/afternoonPaperLog";
 import { useState } from "react";
 import type { CandleData, PriceData } from "@/contexts/AppContext";
 import TradePlanChart from "./TradePlanChart";
@@ -68,7 +69,9 @@ export default function ManualTradePlan({
     result?.netReward,
     referenceOnly,
     modified,
+    result?.totalLoss,
   );
+  const [paperMessage, setPaperMessage] = useState("");
   const short = plan.side === "SELL";
   return (
     <section
@@ -91,8 +94,7 @@ export default function ManualTradePlan({
         {short && (
           <p className="mt-2 text-xs text-amber-200">
             New short strategy · paper research only. Close the short the same
-            day; confirm the broker permits it. No short journal entry or order
-            is created here.
+            day; confirm the broker permits it. No broker order is created here.
           </p>
         )}
       </div>
@@ -221,6 +223,38 @@ export default function ManualTradePlan({
       )}
       {result && (
         <>
+          <div
+            role="status"
+            className="mt-4 rounded-xl border border-amber-800/60 p-3 text-sm"
+          >
+            <strong>
+              {result.netRR <= 1
+                ? "WAIT · costs leave too little reward"
+                : result.netRR < 2
+                  ? "Caution · limited reward after costs"
+                  : "After-cost comparison"}
+            </strong>
+            <p className="mt-1">
+              Gross reward / risk{" "}
+              {(result.grossReward / result.priceLoss).toFixed(2)}× → after
+              costs {result.netRR.toFixed(2)}×.
+            </p>
+            <p className="mt-1 text-xs text-slate-300">
+              {result.netRR <= 1
+                ? "Estimated net gain is no greater than total planned loss. Wait or skip this setup."
+                : result.netRR < 2
+                  ? "Net reward is below twice the total planned loss. Execution costs can reduce it further."
+                  : "This passes the cost comparison, not a prediction or entry guarantee."}{" "}
+              Do not increase quantity or widen the stop just to pass.
+            </p>
+            {(result.grossReward - result.netReward) / result.grossReward >=
+              0.25 && (
+              <p className="mt-2 text-xs text-amber-200">
+                Costs and your reserve consume at least 25% of the gross target
+                gain.
+              </p>
+            )}
+          </div>
           <dl className="mt-4 grid grid-cols-2 gap-4 text-sm">
             {[
               ["Price loss at stop", money(result.priceLoss)],
@@ -284,8 +318,66 @@ export default function ManualTradePlan({
           </details>
         </>
       )}
+      {plan.mode === "AFTERNOON" && (
+        <div className="mt-4">
+          <button
+            className="scanner-primary disabled:opacity-50"
+            disabled={!decision.pass || !result}
+            onClick={async () => {
+              try {
+                const at = new Date();
+                if (
+                  !assessPlan(
+                    plan,
+                    evidence,
+                    quote,
+                    at,
+                    Number(values.quantity),
+                    result?.netReward,
+                    referenceOnly,
+                    modified,
+                    result?.totalLoss,
+                  ).pass
+                ) {
+                  setPaperMessage(
+                    "The setup needs a fresh recheck before saving a paper plan.",
+                  );
+                  return;
+                }
+                setPaperMessage(
+                  await saveAfternoonPlan({
+                    id: `${plan.symbol}:${plan.side || "BUY"}:${plan.asOf}`,
+                    status: "PLANNED",
+                    savedAt: at.toISOString(),
+                    plan,
+                    quantity: Number(values.quantity),
+                    brokerage: Number(values.brokerage),
+                    reserve: Number(values.reserve),
+                  }),
+                );
+              } catch (e) {
+                setPaperMessage(
+                  e instanceof Error ? e.message : "Could not save paper plan.",
+                );
+              }
+            }}
+          >
+            Save paper plan
+          </button>
+          <p className="mt-2 text-xs text-slate-400">
+            {decision.pass
+              ? "Records a plan only, not a fill. Review actual entry and exit yourself."
+              : "Recheck until the chart, quote and after-cost checks pass. You can bookmark the share in My review list meanwhile."}
+          </p>
+          {paperMessage && (
+            <p role="status" className="mt-2 text-sm text-teal-200">
+              {paperMessage}
+            </p>
+          )}
+        </div>
+      )}
       <p className="mt-4 text-xs text-slate-400">
-        This calculator sends no order and saves no paper entry. Gaps and
+        This calculator sends no order or automatic paper entry. Gaps and
         execution can increase actual loss. Quantity and loss planning are
         yours.
       </p>

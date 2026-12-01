@@ -1,4 +1,5 @@
 "use client";
+import { intradayHours } from "@/lib/intradaySession";
 import type { RadarMode } from "@/lib/stockRadar";
 export default function AutoScanControl({
   mode,
@@ -30,10 +31,10 @@ export default function AutoScanControl({
         </button>
       </div>
       <p className="mt-2 text-xs leading-relaxed text-slate-400">
-        Every {mode === "INTRADAY" ? "5" : "15"} minutes after a scan finishes.
+        Every {mode === "SWING" ? "15" : "5"} minutes after a scan finishes.
         Pauses when hidden, offline or reviewing a share.{" "}
-        {mode === "INTRADAY" ? "09:45–11:15" : "09:15–15:20"} IST. No background
-        scans.
+        {mode === "SWING" ? "09:15–15:20" : intradayHours(mode)} IST. No
+        background scans.
       </p>
     </div>
   );

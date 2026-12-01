@@ -24,7 +24,7 @@ export default function MyReviewList({
     <section
       className="scanner-card scroll-mt-24"
       id="my-review-list"
-      aria-label={`${mode === "SWING" ? "Swing" : "Intraday"} review list`}
+      aria-label={`${mode === "SWING" ? "Swing" : mode === "AFTERNOON" ? "Afternoon" : "Intraday"} review list`}
     >
       <div className="flex items-start justify-between gap-3">
         <h2 className="text-xl font-semibold">My review list</h2>
@@ -33,8 +33,13 @@ export default function MyReviewList({
         </span>
       </div>
       <p className="mt-2 text-xs text-slate-400">
-        {mode === "SWING" ? "Swing" : "Intraday"} only · saved on this browser.
-        Recheck refreshes one share and Nifty; it does not record a trade.
+        {mode === "SWING"
+          ? "Swing"
+          : mode === "AFTERNOON"
+            ? "Afternoon"
+            : "Intraday"}{" "}
+        only · saved on this browser. Recheck refreshes one share and Nifty; it
+        does not record a trade.
       </p>
       {error && (
         <p role="alert" className="mt-3 text-sm text-amber-200">
