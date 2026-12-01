@@ -129,3 +129,37 @@ export async function recheckSwing(symbol: string, signal: AbortSignal) {
   const quote = await fetchSwingQuote(symbol, signal);
   return { universe, result, quote };
 }
+
+// Quote only shares with a current daily pattern; no repeated full-universe quote polling.
+export async function fetchSwingRadarQuotes(
+  symbols: string[],
+  signal: AbortSignal,
+): Promise<Record<string, PriceData>> {
+  const quotes: Record<string, PriceData> = {};
+  for (let offset = 0; offset < symbols.length; offset += 15) {
+    const batch = symbols.slice(offset, offset + 15);
+    const value = await json(
+      "/api/market/quote",
+      {
+        items: batch.map((symbol) => ({
+          symbol,
+          exchange: "NSE",
+          token: "resolve",
+        })),
+      },
+      signal,
+    );
+    for (const q of Array.isArray(value.quotes) ? value.quotes : [])
+      if (
+        batch.includes(q.symbol) &&
+        !value.errors?.some(
+          (e: { symbol?: string; symbols?: string[] }) =>
+            (!e.symbol && !e.symbols) ||
+            e.symbol === q.symbol ||
+            e.symbols?.includes(q.symbol),
+        )
+      )
+        quotes[q.symbol] = q;
+  }
+  return quotes;
+}

@@ -108,7 +108,12 @@ async function mount(t) {
     old = JSON.stringify(scanner.emptyScannerBook());
   localStorage.setItem(p.PAPER_BOOK_KEY, study);
   localStorage.setItem(scanner.SCANNER_BOOK_KEY, old);
-  const original = { scan: feed.fetchSwingScan, recheck: feed.recheckSwing };
+  const original = {
+    scan: feed.fetchSwingScan,
+    recheck: feed.recheckSwing,
+    quotes: feed.fetchSwingRadarQuotes,
+  };
+  feed.fetchSwingRadarQuotes = async () => ({ SBIN: f.quote });
   let scans = 0;
   feed.fetchSwingScan = async (signal, progress) => {
     scans++;
@@ -129,6 +134,7 @@ async function mount(t) {
     el.remove();
     feed.fetchSwingScan = original.scan;
     feed.recheckSwing = original.recheck;
+    feed.fetchSwingRadarQuotes = original.quotes;
     localStorage.clear();
   });
   return { el, study, old, scans: () => scans, root };
@@ -145,32 +151,18 @@ async function change(el, label, value) {
   assert.ok(field, label);
   await act(async () => Simulate.change(field, { target: { value } }));
 }
-test("swing scan shows all 50 reasons, filters/search work, and scanning never writes a trade or changes old journals", async (t) => {
+test("swing radar leads with current patterns, offers searchable remaining shares, and preserves journals", async (t) => {
   const { el, study, old, scans } = await mount(t);
   await click(el, "Scan swing setups");
   assert.equal(scans(), 1);
-  assert.equal(
-    el.querySelectorAll('article[aria-label$="swing result"]').length,
-    50,
-  );
-  assert.match(el.textContent, /49/);
-  await click(el, "Watch (1)");
-  assert.equal(
-    el.querySelectorAll('article[aria-label$="swing result"]').length,
-    1,
-  );
-  await click(el, "All (50)");
+  assert.equal(el.querySelectorAll("article").length, 1);
+  assert.match(el.querySelector("article").textContent, /Buy radar/);
+  await click(el, "All shares 50");
+  assert.equal(el.querySelectorAll("article").length, 8);
   await change(el, "Find a share", "TEST12");
-  assert.equal(
-    el.querySelectorAll('article[aria-label$="swing result"]').length,
-    1,
-  );
+  assert.equal(el.querySelectorAll("article").length, 1);
   await change(el, "Find a share", "NORESULT");
-  await click(el, "Show all shares");
-  assert.equal(
-    el.querySelectorAll('article[aria-label$="swing result"]').length,
-    50,
-  );
+  assert.match(el.textContent, /No matching share/);
   assert.equal(localStorage.getItem(j.SWING_BOOK_KEY), null);
   assert.equal(localStorage.getItem(p.PAPER_BOOK_KEY), study);
   assert.equal(localStorage.getItem(scanner.SCANNER_BOOK_KEY), old);
@@ -226,10 +218,8 @@ test("failed recheck invalidates the quote and leaves the daily report visible w
   await click(el, "Recheck daily data & quote");
   assert.match(el.textContent, /Provider temporarily unavailable/);
   assert.equal(button(el, "Record swing paper entry").disabled, true);
-  assert.equal(
-    el.querySelectorAll('article[aria-label$="swing result"]').length,
-    50,
-  );
+  assert.match(el.textContent, /50 shares checked/);
+  assert.match(el.textContent, /0 to review/);
   assert.equal(localStorage.getItem(j.SWING_BOOK_KEY), null);
 });
 

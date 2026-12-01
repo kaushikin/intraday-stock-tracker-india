@@ -96,24 +96,18 @@ export default function ManualTradePlan({
           </p>
         )}
       </div>
-      <p className="mt-2 text-sm text-slate-300">
-        Choose your quantity and review the amounts. No fixed loss budget hides
-        this plan.
-      </p>
-      <p className="mt-2 text-xs text-amber-200">
-        Chart reference:{" "}
+      <p className="mt-3 text-xs text-slate-400">
+        Chart:{" "}
         {new Date(plan.asOf).toLocaleString("en-IN", {
           timeZone: "Asia/Kolkata",
         })}{" "}
-        IST. {referenceOnly ? "Saved reference; recheck required. " : ""}Recheck
-        the current price and chart before use; these levels are not an entry
-        approval.
+        IST{referenceOnly ? " · Saved reference; recheck required" : ""}.
       </p>
-      <p className="mt-2 text-xs text-slate-400">{plan.basis}</p>
       <details className="mt-3 rounded-xl border border-slate-700 p-3">
         <summary className="cursor-pointer text-sm text-teal-200">
           Why Buy, Sell or Wait?
         </summary>
+        <p className="mt-2 text-xs text-slate-400">{plan.basis}</p>
         {quote?.exchangeTime && (
           <p className="mt-2 text-xs text-slate-400">
             Quote time:{" "}
@@ -151,32 +145,49 @@ export default function ManualTradePlan({
         stop={Number(values.stop)}
         target={Number(values.target)}
       />
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        {(
-          [
-            ["entry", "Entry trigger (₹)"],
-            ["stop", "Stop-loss price (₹)"],
-            ["target", "Target price (₹)"],
-            ["quantity", "Your quantity (shares)"],
-            ["brokerage", "Round-trip brokerage (₹)"],
-            ["reserve", "Extra charges / execution reserve (₹)"],
-          ] as const
-        ).map(([key, label]) => (
-          <label key={key} className="text-sm">
-            {label}
-            <input
-              className={input}
-              type="number"
-              min={key === "quantity" ? 1 : 0}
-              step={key === "quantity" ? 1 : "0.01"}
-              value={values[key]}
-              onChange={(e) =>
-                setValues((v) => ({ ...v, [key]: e.target.value }))
-              }
-            />
-          </label>
-        ))}
-      </div>
+      <label className="mt-4 block text-sm font-semibold">
+        Your quantity (shares)
+        <input
+          className={input}
+          type="number"
+          min={1}
+          step={1}
+          value={values.quantity}
+          onChange={(e) =>
+            setValues((v) => ({ ...v, quantity: e.target.value }))
+          }
+        />
+      </label>
+      <details className="mt-3 rounded-xl border border-slate-700 p-3">
+        <summary className="cursor-pointer text-sm text-teal-200">
+          Edit prices & charges · brokerage ₹{values.brokerage}
+        </summary>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          {(
+            [
+              ["entry", "Entry trigger (₹)"],
+              ["stop", "Stop-loss price (₹)"],
+              ["target", "Target price (₹)"],
+              ["brokerage", "Round-trip brokerage (₹)"],
+              ["reserve", "Extra charges / execution reserve (₹)"],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key} className="text-sm">
+              {label}
+              <input
+                className={input}
+                type="number"
+                min={0}
+                step="0.01"
+                value={values[key]}
+                onChange={(e) =>
+                  setValues((v) => ({ ...v, [key]: e.target.value }))
+                }
+              />
+            </label>
+          ))}
+        </div>
+      </details>
       {modified && (
         <p className="mt-3 text-xs text-amber-200">
           You edited the chart levels. They are now your own scenario.

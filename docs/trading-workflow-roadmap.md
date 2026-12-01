@@ -45,11 +45,11 @@ Review paper outcomes by strategy and by whether the user followed or edited the
 
 Success check: identify whether weak outcomes come from the chart rules, execution assumptions, fees, timing or manual changes before altering the strategy. Do not optimise rules on the same few trades used to judge them.
 
-## Step 7 — Optional alerts and reliability (later)
+## Step 7 — Visible-app radar alerts (implemented 2 December)
 
-Consider a notification when a selected share approaches a user-chosen level, with quiet hours, expiry and a tap to recheck. Verify delivery on the actual phone before claiming background alerts work. Keep a local JSON backup/export and clear restore preview. Consider synchronization only if the user needs multiple devices.
+The user's final choice is scanning only while the app is visible. Intraday repeats five minutes after a scan finishes; Swing repeats after fifteen. Both pause while reviewing, hidden or offline. Rate-limited intraday runs stop and back off. Verified directional patterns produce a deduplicated in-app pop-up, always a candidate to review rather than an approved entry. No new paid dependency or background scheduler was added.
 
-Success check: one useful notification per event, no duplicate alerts, no automatic orders, and no hidden new paid dependency. Hosting/provider limits and any future service costs must be checked before enabling them.
+The primary screens now lead with radar candidates, searchable eight-row pages and one focused plan. Older journal settings remain optional. See [stock radar workflow](stock-radar-workflow.md) for controls, limits, trader pain points and the next implementation sequence.
 
 ## Features to defer
 

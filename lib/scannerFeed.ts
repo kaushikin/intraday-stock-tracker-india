@@ -1,7 +1,7 @@
-import type { CandleData, PriceData } from '@/contexts/AppContext';
-import type { NiftyUniverse } from './nifty50';
-import { istDateKey } from './marketHours';
-import { requestErrors } from './feedStatus';
+import type { CandleData, PriceData } from "@/contexts/AppContext";
+import type { NiftyUniverse } from "./nifty50";
+import { istDateKey } from "./marketHours";
+import { requestErrors } from "./feedStatus";
 export type ScannerData = {
   quotes: Record<string, PriceData>;
   candles: Record<string, CandleData[]>;
@@ -9,7 +9,7 @@ export type ScannerData = {
   completedAt: string;
 };
 export type ScanProgress = {
-  stage: 'CANDLES' | 'QUOTES';
+  stage: "CANDLES" | "QUOTES";
   done: number;
   total: number;
 };
@@ -23,20 +23,20 @@ function pause(ms: number, signal: AbortSignal) {
     signal.throwIfAborted();
     const abort = () => {
       clearTimeout(timer);
-      reject(new DOMException('Scan cancelled', 'AbortError'));
+      reject(new DOMException("Scan cancelled", "AbortError"));
     };
     const timer = setTimeout(() => {
-      signal.removeEventListener('abort', abort);
+      signal.removeEventListener("abort", abort);
       resolve();
     }, ms);
-    signal.addEventListener('abort', abort, { once: true });
+    signal.addEventListener("abort", abort, { once: true });
   });
 }
 class ScanAuthError extends Error {}
 class ScanRequestError extends Error {
   constructor(
     message: string,
-    public retryable: boolean
+    public retryable: boolean,
   ) {
     super(message);
   }
@@ -50,31 +50,31 @@ async function jsonRequest(
   url: string,
   body: unknown,
   signal: AbortSignal,
-  runtime: Runtime
+  runtime: Runtime,
 ) {
   signal.throwIfAborted();
-  const label = url.endsWith('/nifty50')
-    ? 'Nifty 50 membership'
-    : url.endsWith('/candles')
-      ? 'Candle feed'
-      : 'Quote feed';
+  const label = url.endsWith("/nifty50")
+    ? "Nifty 50 membership"
+    : url.endsWith("/candles")
+      ? "Candle feed"
+      : "Quote feed";
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(55_000)]);
   for (let attempt = 0; ; attempt++) {
     try {
       bounded.throwIfAborted();
       const response = await runtime.fetcher(url, {
-        method: body === undefined ? 'GET' : 'POST',
+        method: body === undefined ? "GET" : "POST",
         headers:
           body === undefined
             ? undefined
-            : { 'Content-Type': 'application/json' },
+            : { "Content-Type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
-        cache: 'no-store',
+        cache: "no-store",
         signal: bounded,
       });
       if (response.status === 401)
-        throw new ScanAuthError('Session expired. Sign in again.');
-      const retryAfter = response.headers.get('retry-after');
+        throw new ScanAuthError("Session expired. Sign in again.");
+      const retryAfter = response.headers.get("retry-after");
       const retryDelay = retryAfter
         ? /^\d+$/.test(retryAfter)
           ? Number(retryAfter) * 1000
@@ -89,20 +89,20 @@ async function jsonRequest(
       } catch {
         throw new ScanRequestError(
           `${label} returned an unreadable response (HTTP ${response.status}). Recheck when the connection recovers.`,
-          retryable
+          retryable,
         );
       }
       if (!response.ok || !data?.success)
         throw new ScanRequestError(
           `${label}: ${String(data?.error || `request failed (HTTP ${response.status})`).slice(0, 200)}`,
-          !response.ok && retryable
+          !response.ok && retryable,
         );
       return data;
     } catch (cause) {
       signal.throwIfAborted();
       if (bounded.aborted)
         throw new Error(
-          `${label} timed out. Recheck when the connection recovers.`
+          `${label} timed out. Recheck when the connection recovers.`,
         );
       if (cause instanceof ScanAuthError) throw cause;
       const error =
@@ -110,7 +110,7 @@ async function jsonRequest(
           ? cause
           : new ScanRequestError(
               `${label} connection failed. Check your connection and recheck.`,
-              true
+              true,
             );
       if (!error.retryable || attempt >= 1) throw error;
       await runtime.pause(1500, signal);
@@ -119,10 +119,10 @@ async function jsonRequest(
 }
 export async function loadScannerUniverse(
   signal: AbortSignal,
-  overrides: Partial<Runtime> = {}
+  overrides: Partial<Runtime> = {},
 ): Promise<NiftyUniverse> {
   const runtime = { ...defaults, ...overrides },
-    data = await jsonRequest('/api/market/nifty50', undefined, signal, runtime),
+    data = await jsonRequest("/api/market/nifty50", undefined, signal, runtime),
     u = data.universe as NiftyUniverse;
   if (
     !u ||
@@ -130,8 +130,8 @@ export async function loadScannerUniverse(
     !Number.isFinite(Date.parse(u.checkedAt)) ||
     Date.parse(u.checkedAt) > runtime.now().getTime() + 5000 ||
     ![
-      'https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv',
-      'https://archives.nseindia.com/content/indices/ind_nifty50list.csv',
+      "https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv",
+      "https://archives.nseindia.com/content/indices/ind_nifty50list.csv",
     ].includes(u.source) ||
     !Array.isArray(u.members) ||
     u.members.length !== 50 ||
@@ -140,12 +140,12 @@ export async function loadScannerUniverse(
       (m) =>
         !m ||
         !/^[A-Z0-9][A-Z0-9&.-]{0,29}$/.test(m.symbol) ||
-        typeof m.name !== 'string' ||
-        !m.name
+        typeof m.name !== "string" ||
+        !m.name,
     )
   )
     throw new Error(
-      'Current complete Nifty 50 membership could not be verified.'
+      "Current complete Nifty 50 membership could not be verified.",
     );
   return u;
 }
@@ -153,7 +153,7 @@ export async function fetchScannerData(
   symbols: string[],
   signal: AbortSignal,
   onProgress: (p: ScanProgress) => void = () => {},
-  overrides: Partial<Runtime> = {}
+  overrides: Partial<Runtime> = {},
 ): Promise<ScannerData> {
   if (
     !symbols.length ||
@@ -162,17 +162,17 @@ export async function fetchScannerData(
     symbols.some(
       (s) =>
         !/^[A-Z0-9][A-Z0-9&.-]{0,29}$/.test(s) ||
-        s === 'NIFTY' ||
-        s === 'BANKNIFTY'
+        s === "NIFTY" ||
+        s === "BANKNIFTY",
     )
   )
-    throw new Error('Select one to fifty unique cash shares.');
+    throw new Error("Select one to fifty unique cash shares.");
   const runtime = { ...defaults, ...overrides };
   const data: ScannerData = {
     quotes: {},
     candles: {},
     errors: {},
-    completedAt: '',
+    completedAt: "",
   };
   const addError = (symbol: string, message: string) => {
     data.errors[symbol] = [
@@ -185,19 +185,19 @@ export async function fetchScannerData(
     signal.throwIfAborted();
     const shares = symbols.slice(offset, offset + 2),
       // Fetch the common index once, with the final batch, closest to quote time.
-      batch = offset + 2 >= symbols.length ? [...shares, 'NIFTY'] : shares;
+      batch = offset + 2 >= symbols.length ? [...shares, "NIFTY"] : shares;
     try {
       const result = await jsonRequest(
-        '/api/market/candles',
-        { symbols: batch, interval: 'FIVE_MINUTE' },
+        "/api/market/candles",
+        { symbols: batch, interval: "FIVE_MINUTE" },
         signal,
-        runtime
+        runtime,
       );
       for (const s of shares)
         data.candles[s] = Array.isArray(result.candles?.[s])
           ? result.candles[s]
           : [];
-      if (batch.includes('NIFTY')) {
+      if (batch.includes("NIFTY")) {
         data.candles.NIFTY = Array.isArray(result.candles?.NIFTY)
           ? result.candles.NIFTY
           : [];
@@ -207,8 +207,8 @@ export async function fetchScannerData(
         result,
         batch,
         batch.filter(
-          (s) => Array.isArray(result.candles?.[s]) && result.candles[s].length
-        )
+          (s) => Array.isArray(result.candles?.[s]) && result.candles[s].length,
+        ),
       );
       for (const e of errors) {
         if (batch.includes(e.symbol)) {
@@ -223,14 +223,25 @@ export async function fetchScannerData(
     } catch (e) {
       signal.throwIfAborted();
       if (e instanceof ScanAuthError) throw e;
-      const message = e instanceof Error ? e.message : 'Candle fetch failed.';
+      const message = e instanceof Error ? e.message : "Candle fetch failed.";
       for (const s of batch) {
         data.candles[s] = [];
         data.errors[s] = [message];
       }
     }
+    if (
+      Object.values(data.errors)
+        .flat()
+        .some((message) =>
+          /RATE_LIMIT|rate.?limit|too many requests|HTTP 429/i.test(message),
+        )
+    ) {
+      throw new Error(
+        "Provider rate limit reached. Scan stopped to avoid more requests. Automatic scanning waits ten minutes before retrying.",
+      );
+    }
     onProgress({
-      stage: 'CANDLES',
+      stage: "CANDLES",
       done: Math.min(offset + 2, symbols.length),
       total: symbols.length,
     });
@@ -242,16 +253,16 @@ export async function fetchScannerData(
     const batch = symbols.slice(offset, offset + 15);
     try {
       const result = await jsonRequest(
-        '/api/market/quote',
+        "/api/market/quote",
         {
           items: batch.map((symbol) => ({
             symbol,
-            exchange: 'NSE',
+            exchange: "NSE",
             token: symbol,
           })),
         },
         signal,
-        runtime
+        runtime,
       );
       const returned = (
         Array.isArray(result.quotes) ? result.quotes : []
@@ -272,7 +283,7 @@ export async function fetchScannerData(
       for (const e of requestErrors(
         result,
         batch,
-        returned.map((q: any) => q.symbol)
+        returned.map((q: any) => q.symbol),
       )) {
         const affected = batch.includes(e.symbol) ? [e.symbol] : batch;
         for (const s of affected) {
@@ -284,10 +295,10 @@ export async function fetchScannerData(
       signal.throwIfAborted();
       if (e instanceof ScanAuthError) throw e;
       for (const s of batch)
-        addError(s, e instanceof Error ? e.message : 'Quote fetch failed.');
+        addError(s, e instanceof Error ? e.message : "Quote fetch failed.");
     }
     onProgress({
-      stage: 'QUOTES',
+      stage: "QUOTES",
       done: Math.min(offset + 15, symbols.length),
       total: symbols.length,
     });
@@ -302,32 +313,32 @@ export async function fetchScannerData(
 export async function fetchScannerQuote(
   symbol: string,
   signal: AbortSignal,
-  overrides: Partial<Runtime> = {}
+  overrides: Partial<Runtime> = {},
 ): Promise<PriceData> {
   if (
     !/^[A-Z0-9][A-Z0-9&.-]{0,29}$/.test(symbol) ||
-    ['NIFTY', 'BANKNIFTY'].includes(symbol)
+    ["NIFTY", "BANKNIFTY"].includes(symbol)
   )
-    throw new Error('Invalid cash share.');
+    throw new Error("Invalid cash share.");
   const result = await jsonRequest(
-    '/api/market/quote',
-    { items: [{ symbol, exchange: 'NSE', token: symbol }] },
+    "/api/market/quote",
+    { items: [{ symbol, exchange: "NSE", token: symbol }] },
     signal,
-    { ...defaults, ...overrides }
+    { ...defaults, ...overrides },
   );
   const q = Array.isArray(result.quotes)
     ? result.quotes.find((q: any) => q.symbol === symbol)
     : undefined;
   const errors = requestErrors(result, [symbol], q ? [symbol] : []);
   if (errors.length || !q)
-    throw new Error(errors.map((e) => e.message).join(' ') || 'Quote missing.');
+    throw new Error(errors.map((e) => e.message).join(" ") || "Quote missing.");
   return {
     price: Number(q.price),
     change: Number(q.changePercent),
     ask: Number(q.ask),
     bid: Number(q.bid),
     askQuantity: Number(q.askQuantity),
-          bidQuantity: Number(q.bidQuantity),
+    bidQuantity: Number(q.bidQuantity),
     tickSize: Number(q.tickSize),
     instrumentAsOf: q.instrumentAsOf,
     exchangeTime: q.exchangeTime,

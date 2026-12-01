@@ -27,7 +27,11 @@ import {
   type ScannerData,
 } from "@/lib/scannerFeed";
 import ScannerJournal from "@/components/ScannerJournal";
-import ScannerResults from "@/components/ScannerResults";
+import RadarResults from "@/components/RadarResults";
+import AutoScanControl from "@/components/AutoScanControl";
+import RadarPopup from "@/components/RadarPopup";
+import { useForegroundScan } from "@/hooks/useForegroundScan";
+import { radarCandidate } from "@/lib/stockRadar";
 import {
   SCANNER_REPORT_KEY,
   parseScanReport,
@@ -114,7 +118,6 @@ export default function MarketPage() {
     [error, setError] = useState(""),
     [progress, setProgress] = useState<ScanProgress | null>(null),
     [now, setNow] = useState<Date | null>(null),
-    [auto, setAuto] = useState(false),
     [selected, setSelected] = useState(""),
     [savedReport, setSavedReport] = useState<ScanReport | null>(null),
     [storageMessage, setStorageMessage] = useState(""),
@@ -244,6 +247,14 @@ export default function MarketPage() {
           };
           const evaluatedAt = new Date();
           setSnapshot(next);
+          if (!symbol && !previous)
+            setTimeout(
+              () =>
+                document
+                  .getElementById("scanner-results")
+                  ?.scrollIntoView?.({ behavior: "smooth", block: "start" }),
+              50,
+            );
           if (symbol) setSelected(symbol);
           setNow(evaluatedAt);
           setInvalidated("");
@@ -328,13 +339,14 @@ export default function MarketPage() {
     },
     [config, snapshot, updateReviews],
   );
-  useEffect(() => {
-    if (!auto) return;
-    const timer = window.setInterval(() => {
-      if (!document.hidden && isFreshSignalWindowOpenIST()) void run();
-    }, 300_000);
-    return () => window.clearInterval(timer);
-  }, [auto, run]);
+  const autoScan = useForegroundScan({
+    mode: "INTRADAY",
+    busy,
+    reviewing: !!selected,
+    failed:
+      !!error || (!!snapshot && Object.keys(snapshot.data.errors).length > 0),
+    run: () => run(),
+  });
   const results = useMemo(() => {
     if (!snapshot || !now) return [];
     return evaluateSnapshot(snapshot, now, [
@@ -385,22 +397,66 @@ export default function MarketPage() {
         : undefined,
     );
   }
-  function directionLabel(symbol: string) {
-    const d = planDetails[symbol];
-    if (!d?.plan || !snapshot || !now) return "WAIT · recheck saved data";
-    if (busy || invalidated || quoteProblem(snapshot.data.quotes[symbol], now))
-      return "RECHECK DATA";
-    const current =
-      d.evidence.qualified &&
-      !!d.evidence.expiresAt &&
-      now.getTime() < Date.parse(d.evidence.expiresAt) &&
-      isFreshSignalWindowOpenIST(now);
-    return current
-      ? d.plan.side === "SELL"
-        ? "SELL / SHORT pattern"
-        : "BUY pattern"
-      : `WAIT · ${d.plan.side === "SELL" ? "short" : "buy"} reference`;
-  }
+  const candidates = useMemo(() => {
+    if (!snapshot || !now || busy || invalidated) return [];
+    return Object.values(planDetails).flatMap((d) => {
+      const c = radarCandidate(
+        d.plan,
+        d.evidence,
+        d.plan ? snapshot.data.quotes[d.plan.symbol] : undefined,
+        now,
+      );
+      return c ? [c] : [];
+    });
+  }, [snapshot, now, busy, invalidated, planDetails]);
+  const radarRows = rows.map((row) => {
+    const d = planDetails[row.symbol],
+      c = candidates.find((c) => c.symbol === row.symbol);
+    const earlier =
+      d &&
+      snapshot &&
+      now &&
+      !busy &&
+      !invalidated &&
+      isFreshSignalWindowOpenIST(now) &&
+      Date.parse(d.evidence.expiresAt || "") > now.getTime()
+        ? radarCandidate(
+            d.plan,
+            d.evidence,
+            snapshot.data.quotes[row.symbol],
+            new Date(snapshot.data.completedAt),
+          )
+        : null;
+    const dataProblem =
+      !snapshot ||
+      !!invalidated ||
+      (snapshot.data.errors[row.symbol] || []).length > 0 ||
+      (snapshot.data.errors.NIFTY || []).length > 0 ||
+      !d?.plan ||
+      (!!now && !!quoteProblem(snapshot.data.quotes[row.symbol], now));
+    return {
+      ...row,
+      time: row.exchangeTime,
+      direction: c
+        ? c.side
+        : earlier
+          ? earlier.side
+          : dataProblem
+            ? ("DATA" as const)
+            : ("WAIT" as const),
+      needsRecheck: !c && !!earlier,
+      reason:
+        c?.reason ||
+        (earlier
+          ? "Earlier pattern · quote expired. Open the plan and refresh its data; do not use the old price."
+          : "") ||
+        (dataProblem
+          ? d?.evidence.reasons[0] ||
+            "Recheck this share to load fresh chart and quote data."
+          : d?.evidence.reasons[0] ||
+            "Pattern found earlier. Recheck the price, spread and validity."),
+    };
+  });
   function openManualPlan(symbol: string) {
     setSelected(symbol);
     setTimeout(
@@ -433,266 +489,198 @@ export default function MarketPage() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  function detail(r: ScanResult) {
-    return (
-      <>
-        <p className="mt-2 text-xs text-slate-400">
-          Exchange {displayTime(r.exchangeTime)} · candle start{" "}
-          {displayTime(r.candleTime)}
-        </p>
-        {r.setup && (
-          <p className="mt-2 text-sm">
-            Trigger {money(r.setup.entry)} · stop {money(r.setup.stop)} · target{" "}
-            {money(r.setup.target)}
-          </p>
-        )}
-        {r.plan && (
-          <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg bg-slate-950 p-3 text-xs">
-            <p>
-              Observed ask <strong>{money(r.plan.entry)}</strong>
-            </p>
-            <p>
-              Quantity <strong>{r.plan.quantity}</strong>
-            </p>
-            <p>
-              Total planned risk <strong>{money(r.plan.risk)}</strong>
-            </p>
-            <p>
-              Net target reward <strong>{money(r.plan.reward)}</strong>
-            </p>
-            <p>
-              Net reward/risk <strong>{r.plan.netRR.toFixed(3)}</strong>
-            </p>
-            <p>
-              Cash with costs <strong>{money(r.plan.cashRequired)}</strong>
-            </p>
-            <p>Fees at stop {money(r.plan.atStop.total)}</p>
-            <p>Fees at target {money(r.plan.atTarget.total)}</p>
-            <p className="col-span-2">
-              Planning fees + rounding / extra charges{" "}
-              {money(r.plan.planningCharges)}; slippage{" "}
-              {money(snapshot?.config.slippage || 0)} separately included.
-            </p>
-          </div>
-        )}
-        {r.reasons.map((reason) => (
-          <p key={reason} className="mt-2 text-sm text-amber-200">
-            {reason}
-          </p>
-        ))}
-        {r.status === "SHORTLIST" && (
-          <p className="mt-3 text-xs text-amber-200">
-            Broker price/candle comparison, exact account charges and event
-            review still required. This is an estimated screen result, not a
-            trade approval.
-          </p>
-        )}
-        <button
-          className="mt-3 text-sm text-teal-300 underline disabled:opacity-40"
-          disabled={busy || !now}
-          onClick={() => void run(r.symbol)}
-        >
-          Recheck {r.symbol}
-        </button>
-        <a
-          href="#scanner-journal"
-          className="ml-4 text-sm text-teal-300 underline"
-          onClick={() => setSelected(r.symbol)}
-        >
-          Review paper entry
-        </a>
-      </>
-    );
-  }
   return (
     <div className="space-y-5 pb-12">
       <ScanModeSwitch mode="intraday" />
-      <header className="scanner-hero">
-        <p className="text-xs font-semibold text-teal-200">
-          Paper trading only
-        </p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-          Nifty 50 scanner
-        </h1>
-        <p className="mt-2 text-sm text-slate-300">
-          Scan → open a trade plan → choose your quantity. Price loss, brokerage
-          and taxes are shown separately.
-        </p>
-        <nav
-          aria-label="Scanner workflow"
-          className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-teal-200"
-        >
-          <a href="#scanner-results" className="underline underline-offset-4">
-            Results
-          </a>
-          <a href="#scanner-journal" className="underline underline-offset-4">
-            Paper journal
-          </a>
-          <a href="#scanner-budget" className="underline underline-offset-4">
-            Settings
-          </a>
-          <a href="#scanner-guide" className="underline underline-offset-4">
-            Help
-          </a>
-        </nav>
-      </header>
-      <section id="scanner-run" className={card}>
-        <h2 className="text-lg font-semibold">Run a scan</h2>
-
-        {config.error && (
-          <p role="alert" className="mt-2 text-sm text-amber-200">
-            Review budget settings: {config.error}
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs text-teal-200">Paper research · Nifty 50</p>
+          <h1 className="mt-1 text-2xl font-semibold">Find your next setup</h1>
+          <p className="mt-2 text-sm text-slate-400">
+            Scan → review the reason → check chart & costs.
           </p>
-        )}
-        <p className="mt-1 text-xs text-teal-200">
-          {now
-            ? getIndianMarketStatus(now).replaceAll("_", " ")
-            : "Checking session…"}{" "}
-          · shortlist window 09:45–11:15 IST
-        </p>
-        <p className="mt-2 text-sm text-slate-300">
-          Scan all 50 shares, then check every result below. Keep this tab
-          visible while scanning.
-        </p>
-        <p className="mt-2 text-xs text-slate-400">
-          Quotes expire after 30 seconds. A row stays visible when it needs a
-          recheck.
-        </p>
-        {now && !isFreshSignalWindowOpenIST(now) && (
-          <p className="mt-3 rounded-xl border border-amber-800/50 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
-            New paper entries are closed. You can still check feeds and
-            supervise or exit an existing position.
-          </p>
-        )}
-        <div className="mt-4 flex flex-wrap gap-3">
-          <button
-            className={button}
-            disabled={busy || !config.value}
-            onClick={() => void run()}
-          >
-            {busy
-              ? "Scanning…"
-              : now && isFreshSignalWindowOpenIST(now)
-                ? "Scan Nifty 50"
-                : "Check Nifty 50 feeds"}
-          </button>
-          <a
-            href="#scanner-results"
-            className="self-center text-sm text-teal-200 underline"
-          >
-            View scan results
-          </a>
-          {busy && (
-            <button
-              className="text-sm text-amber-200 underline"
-              onClick={() => controller.current?.abort()}
-            >
-              Cancel scan
-            </button>
-          )}
         </div>
-        {waitingForFeed && (
-          <p className="mt-3 text-sm text-amber-200" role="status">
-            Waiting for another tracker tab to finish its candle check. Keep
-            this tab visible, or use Cancel scan.
+      </header>
+      <RadarPopup candidates={candidates} open={openManualPlan} />
+      <div hidden={!!selected} className="space-y-4">
+        <section id="scanner-run" className={card}>
+          <h2 className="text-lg font-semibold">Scan the market</h2>
+
+          {config.error && (
+            <p role="alert" className="mt-2 text-sm text-amber-200">
+              Review budget settings: {config.error}
+            </p>
+          )}
+          <p className="mt-1 text-xs text-teal-200">
+            {now
+              ? getIndianMarketStatus(now).replaceAll("_", " ")
+              : "Checking session…"}{" "}
+            · shortlist window 09:45–11:15 IST
           </p>
-        )}
-        {progress && (
-          <p role="status" className="mt-3 text-sm">
-            {progress.stage === "CANDLES" ? "Candle history" : "Fresh quotes"}:{" "}
-            {progress.done} / {progress.total}
+          <p className="mt-2 text-sm text-slate-300">
+            Find Buy and Short patterns. Keep this tab visible until the scan
+            finishes.
           </p>
-        )}
-        {error && (
-          <p role="alert" className="mt-3 text-sm text-amber-200">
-            {error}
+          <p className="mt-2 text-xs text-slate-400">
+            Quotes expire after 30 seconds. A row stays visible when it needs a
+            recheck.
           </p>
-        )}
-        <details className="mt-4 border-t border-slate-800 pt-3">
-          <summary className="cursor-pointer text-xs text-slate-400">
-            More scan options{auto ? " · auto-repeat on" : ""}
-          </summary>
-          <div className="mt-3 space-y-3">
+          {now && !isFreshSignalWindowOpenIST(now) && (
+            <p className="mt-3 rounded-xl border border-amber-800/50 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
+              Outside this strategy’s 09:45–11:15 entry window. Feed checks are
+              still available; no new candidate alerts will appear.
+            </p>
+          )}
+          <div className="mt-4 flex flex-wrap gap-3">
             <button
-              className="text-sm text-teal-300 underline disabled:opacity-40"
-              disabled={!snapshot || busy}
-              onClick={exportScan}
+              className={button}
+              disabled={busy || !config.value}
+              onClick={() => void run()}
             >
-              Export scan snapshot
+              {busy
+                ? "Scanning…"
+                : now && isFreshSignalWindowOpenIST(now)
+                  ? "Scan Nifty 50"
+                  : "Check Nifty 50 feeds"}
             </button>
-            <label className="mt-3 flex gap-2 text-xs text-slate-300">
-              <input
-                type="checkbox"
-                checked={auto}
-                onChange={(e) => {
-                  setAuto(e.target.checked);
-                  if (e.target.checked && isFreshSignalWindowOpenIST())
-                    void run();
-                }}
-              />
-              Repeat full scan five minutes after completion while visible in
-              the entry window
-            </label>
-            {snapshot && (
-              <p className="mt-3 text-xs text-slate-400">
-                50 official constituents verified{" "}
-                {displayTime(snapshot.universe.checkedAt)} ·{" "}
-                <a
-                  className="underline"
-                  href={snapshot.universe.source}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  source CSV
-                </a>
-                . Last fetch completed {displayTime(snapshot.data.completedAt)}.{" "}
-                Rechecks refresh one stock and NIFTY only; other rows keep their
-                original timestamps.
-              </p>
-            )}{" "}
+            <a
+              href="#scanner-results"
+              className="self-center text-sm text-teal-200 underline"
+            >
+              View scan results
+            </a>
+            {busy && (
+              <button
+                className="text-sm text-amber-200 underline"
+                onClick={() => controller.current?.abort()}
+              >
+                Cancel scan
+              </button>
+            )}
           </div>
+          {waitingForFeed && (
+            <p className="mt-3 text-sm text-amber-200" role="status">
+              Waiting for another tracker tab to finish its candle check. Keep
+              this tab visible, or use Cancel scan.
+            </p>
+          )}
+          {progress && (
+            <p role="status" className="mt-3 text-sm">
+              {progress.stage === "CANDLES" ? "Candle history" : "Fresh quotes"}
+              : {progress.done} / {progress.total}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="mt-3 text-sm text-amber-200">
+              {error}
+            </p>
+          )}
+          <details className="mt-4 border-t border-slate-800 pt-3">
+            <summary className="cursor-pointer text-xs text-slate-400">
+              Scan details & export
+            </summary>
+            <div className="mt-3 space-y-3">
+              <button
+                className="text-sm text-teal-300 underline disabled:opacity-40"
+                disabled={!snapshot || busy}
+                onClick={exportScan}
+              >
+                Export scan snapshot
+              </button>
+              {snapshot && (
+                <p className="mt-3 text-xs text-slate-400">
+                  50 official constituents verified{" "}
+                  {displayTime(snapshot.universe.checkedAt)} ·{" "}
+                  <a
+                    className="underline"
+                    href={snapshot.universe.source}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    source CSV
+                  </a>
+                  . Last fetch completed{" "}
+                  {displayTime(snapshot.data.completedAt)}. Rechecks refresh one
+                  stock and NIFTY only; other rows keep their original
+                  timestamps.
+                </p>
+              )}{" "}
+            </div>
+          </details>
+          <AutoScanControl
+            mode="INTRADAY"
+            enabled={autoScan.enabled}
+            status={autoScan.status}
+            toggle={autoScan.setEnabled}
+          />
+        </section>
+        <details className="scanner-card">
+          <summary className="cursor-pointer text-sm font-semibold">
+            My review list · {reviewList.items.length}/5 saved
+          </summary>
+          <MyReviewList
+            mode="INTRADAY"
+            items={reviewList.items}
+            busy={busy}
+            error={reviewList.error}
+            message={reviewList.message}
+            open={openManualPlan}
+            recheck={(symbol) => {
+              openManualPlan(symbol);
+              void run(symbol);
+            }}
+            remove={(symbol) => void reviewList.remove(symbol)}
+          />
         </details>
-      </section>
-      <MyReviewList
-        mode="INTRADAY"
-        items={reviewList.items}
-        busy={busy}
-        error={reviewList.error}
-        message={reviewList.message}
-        open={openManualPlan}
-        recheck={(symbol) => {
-          openManualPlan(symbol);
-          void run(symbol);
-        }}
-        remove={(symbol) => void reviewList.remove(symbol)}
-      />
-      <ScannerResults
-        rows={rows}
-        saved={!snapshot && Boolean(savedReport)}
-        busy={busy}
-        completedAt={snapshot?.data.completedAt || savedReport?.completedAt}
-        openPlan={openManualPlan}
-        saveReview={reviewList.ready ? saveReview : undefined}
-        savedSymbols={reviewList.items.map((i) => i.symbol)}
-        planLabel={directionLabel}
-        planReason={(symbol) =>
-          planDetails[symbol]?.evidence.qualified
-            ? "Pattern found. Review the trigger, spread, depth and your after-cost result."
-            : planDetails[symbol]?.evidence.reasons[0] ||
-              "Recheck this saved share to evaluate both directions."
-        }
-        renderDetails={
-          snapshot
-            ? (symbol) => {
-                const result = results.find((r) => r.symbol === symbol);
-                return result ? detail(result) : null;
-              }
-            : undefined
-        }
-      />
+        <RadarResults
+          rows={radarRows}
+          saved={!snapshot && Boolean(savedReport)}
+          busy={busy}
+          completedAt={snapshot?.data.completedAt || savedReport?.completedAt}
+          open={openManualPlan}
+          save={reviewList.ready ? saveReview : undefined}
+          savedSymbols={reviewList.items.map((i) => i.symbol)}
+        />
+      </div>
       {selected && (
         <section id="manual-trade-plan" className="scanner-card scroll-mt-28">
+          <button
+            className="mb-3 min-h-11 text-sm text-teal-200"
+            onClick={() => {
+              setSelected("");
+              window.scrollTo({ top: 0 });
+            }}
+          >
+            ← Back to radar
+          </button>
           <h2 className="text-xl font-semibold">Review {selected}</h2>
+          {autoScan.enabled && (
+            <p className="mt-2 text-xs text-slate-400">
+              Auto scan is paused while you review. Return to radar to resume.
+            </p>
+          )}
+          <div className="mb-4 flex flex-wrap gap-2">
+            <button
+              className="mt-3 min-h-11 rounded-lg border border-slate-600 px-3 text-sm disabled:opacity-50"
+              disabled={
+                !reviewList.ready ||
+                busy ||
+                reviewList.items.some((i) => i.symbol === selected)
+              }
+              onClick={() => saveReview(selected)}
+            >
+              {reviewList.items.some((i) => i.symbol === selected)
+                ? `Saved ${selected}`
+                : `Save ${selected}`}
+            </button>
+            <button
+              className="scanner-primary mt-4"
+              disabled={busy}
+              onClick={() => void run(selected)}
+            >
+              Refresh plan data
+            </button>
+          </div>
           {referencePlan ? (
             <ManualTradePlan
               key={`${selected}:${referencePlan.side}:${referencePlan.asOf}:${referencePlan.entry}:${referencePlan.stop}:${referencePlan.target}`}
@@ -713,26 +701,6 @@ export default function MarketPage() {
               tick size. Recheck the share to load usable chart data.
             </p>
           )}
-          <button
-            className="mt-3 min-h-11 rounded-lg border border-slate-600 px-3 text-sm disabled:opacity-50"
-            disabled={
-              !reviewList.ready ||
-              busy ||
-              reviewList.items.some((i) => i.symbol === selected)
-            }
-            onClick={() => saveReview(selected)}
-          >
-            {reviewList.items.some((i) => i.symbol === selected)
-              ? `Saved ${selected}`
-              : `Save ${selected}`}
-          </button>
-          <button
-            className="scanner-primary mt-4"
-            disabled={busy}
-            onClick={() => void run(selected)}
-          >
-            Refresh plan data
-          </button>
         </section>
       )}
       {storageMessage && (
@@ -740,164 +708,181 @@ export default function MarketPage() {
           {storageMessage}
         </p>
       )}
-      <details id="scanner-budget" className={card}>
-        <summary className="text-sm font-semibold">
-          Optional journal: budget and cost assumptions{" "}
-          <span className="mt-1 block font-normal text-slate-400">
-            ₹{values.riskBudget} total risk · ₹{values.cash} available cash ·
-            review or adjust
-          </span>
+      <details className="scanner-card">
+        <summary className="cursor-pointer text-sm font-semibold">
+          More tools & paper journal
         </summary>
-        <div className="mt-3 grid grid-cols-2 gap-3">
-          {Object.keys(DEFAULT_SCAN_CONFIG).map((key) => (
-            <label className="text-xs" key={key}>
-              {
-                {
-                  riskBudget: "Total risk budget (₹, max 50)",
-                  cash: "Available cash (₹, max 9500)",
-                  slippage: "Execution reserve floor (₹, min 5)",
-                  roundingReserve: "Tax-rounding reserve (₹, min 1)",
-                  extraCharges: "Extra round-trip charges (₹)",
-                }[key]
+        <div className="mt-4 space-y-4">
+          <details id="scanner-budget" className={card}>
+            <summary className="text-sm font-semibold">
+              Optional journal: budget and cost assumptions{" "}
+              <span className="mt-1 block font-normal text-slate-400">
+                ₹{values.riskBudget} total risk · ₹{values.cash} available cash
+                · review or adjust
+              </span>
+            </summary>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              {Object.keys(DEFAULT_SCAN_CONFIG).map((key) => (
+                <label className="text-xs" key={key}>
+                  {
+                    {
+                      riskBudget: "Total risk budget (₹, max 50)",
+                      cash: "Available cash (₹, max 9500)",
+                      slippage: "Execution reserve floor (₹, min 5)",
+                      roundingReserve: "Tax-rounding reserve (₹, min 1)",
+                      extraCharges: "Extra round-trip charges (₹)",
+                    }[key]
+                  }
+                  <input
+                    className={input}
+                    type="number"
+                    min={
+                      key === "slippage" ? 5 : key === "roundingReserve" ? 1 : 0
+                    }
+                    step="0.01"
+                    disabled={busy}
+                    value={values[key]}
+                    onChange={(e) => {
+                      setValues((v) => ({ ...v, [key]: e.target.value }));
+                      setSnapshot(null);
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+            {config.error && (
+              <p role="alert" className="mt-3 text-amber-200">
+                {config.error}
+              </p>
+            )}
+            <p className="mt-3 text-xs text-slate-400">
+              One buy and one sell order, no leverage. Standard{" "}
+              <a
+                href={CHARGE_SCHEDULE.source}
+                target="_blank"
+                rel="noreferrer"
+                className="text-teal-300 underline"
+              >
+                Angel One published charges
+              </a>{" "}
+              checked {CHARGE_SCHEDULE.reviewedAt}; your account costs remain
+              unverified. Keep realistic reserves. A valid result may contain
+              zero candidates.
+            </p>
+          </details>
+          <details id="scanner-feed-tools" className={card}>
+            <summary className="cursor-pointer text-sm font-semibold">
+              Feed connection &amp; comparison tools
+            </summary>
+            <AngelBudgetPanel scanBusy={busy} />
+            <UpstoxComparisonPanel
+              selected={selected}
+              scanBusy={busy}
+              now={now}
+            />
+          </details>
+          <details className={card}>
+            <summary className="cursor-pointer text-sm font-semibold">
+              Optional rule-based paper journal
+            </summary>
+            <p className="mt-3 text-xs text-slate-400">
+              These existing rules and published-fee estimates are separate from
+              your manual trade plan. Manual quantities do not create journal
+              entries.
+            </p>
+            <ScannerJournal
+              selected={selected}
+              context={
+                snapshot && selected && !invalidated && !busy
+                  ? { ...snapshot, symbol: selected }
+                  : null
               }
-              <input
-                className={input}
-                type="number"
-                min={key === "slippage" ? 5 : key === "roundingReserve" ? 1 : 0}
-                step="0.01"
-                disabled={busy}
-                value={values[key]}
-                onChange={(e) => {
-                  setValues((v) => ({ ...v, [key]: e.target.value }));
-                  setSnapshot(null);
-                }}
-              />
-            </label>
-          ))}
-        </div>
-        {config.error && (
-          <p role="alert" className="mt-3 text-amber-200">
-            {config.error}
-          </p>
-        )}
-        <p className="mt-3 text-xs text-slate-400">
-          One buy and one sell order, no leverage. Standard{" "}
-          <a
-            href={CHARGE_SCHEDULE.source}
-            target="_blank"
-            rel="noreferrer"
-            className="text-teal-300 underline"
-          >
-            Angel One published charges
-          </a>{" "}
-          checked {CHARGE_SCHEDULE.reviewedAt}; your account costs remain
-          unverified. Keep realistic reserves. A valid result may contain zero
-          candidates.
-        </p>
-      </details>
-      <details id="scanner-feed-tools" className={card}>
-        <summary className="cursor-pointer text-sm font-semibold">
-          Feed connection &amp; comparison tools
-        </summary>
-        <AngelBudgetPanel scanBusy={busy} />
-        <UpstoxComparisonPanel selected={selected} scanBusy={busy} now={now} />
-      </details>
-      <details className={card}>
-        <summary className="cursor-pointer text-sm font-semibold">
-          Optional rule-based paper journal
-        </summary>
-        <p className="mt-3 text-xs text-slate-400">
-          These existing rules and published-fee estimates are separate from
-          your manual trade plan. Manual quantities do not create journal
-          entries.
-        </p>
-        <ScannerJournal
-          selected={selected}
-          context={
-            snapshot && selected && !invalidated && !busy
-              ? { ...snapshot, symbol: selected }
-              : null
-          }
-          now={now}
-          scanBusy={busy}
-          recheck={() => void run(selected)}
-        />
-      </details>
-      <details id="scanner-guide" className={card}>
-        <summary className="font-semibold">
-          Session guide &amp; ONGC practice demo
-        </summary>
-        <div className="mt-5 space-y-5">
-          <section
-            id="scanner-demo"
-            className={`${card} scroll-mt-6 border-indigo-700`}
-          >
-            <h2 className="font-semibold">Practise first: ONGC demo mode</h2>
-            <p className="mt-2 text-sm text-slate-300">
-              Walk through fictional data verification, charges and a 3R entry.
-              Practise stop-loss, target-hit and 30-minute time exits. Demo
-              progress stays in memory; neither journal nor your three-stock
-              study is changed. Use it when you have no open paper position to
-              supervise.
-            </p>
-            <Link
-              href="/market/demo"
-              className="mt-3 inline-block rounded-xl bg-indigo-700 px-4 py-3 text-sm font-semibold"
-            >
-              Open ONGC practice demo
-            </Link>
-          </section>
-          <section className={card}>
-            <h2 className="font-semibold">
-              Your three-share study stays separate
-            </h2>
-            <p className="mt-2 text-sm text-slate-400">
-              Scanner trades use their own paper journal below and never add to
-              the study’s 100-trade / 50-session results. Continue the fixed
-              study in{" "}
-              <Link href="/signals" className="text-teal-300 underline">
-                Practice
-              </Link>
-              . Scanner candidates outside that list are exploratory
-              observations.
-            </p>
-            <p className="mt-2 text-xs text-slate-400">
-              The shortlist uses the entered scenario. Before a paper entry, the
-              scanner journal applies the remaining combined cash and loss
-              limits across both journals. Study shares can only be entered in
-              Practice.
-            </p>
-          </section>
-          <ScannerMondayChecklist hasCandidate={Boolean(selected)} />
-          <section className={card}>
-            <h2 className="font-semibold">Cost headroom</h2>
-            <p className="mt-2 text-sm text-slate-300">
-              At a 3R price target, this budget permits total costs and reserves
-              of at most {money(((config.value?.riskBudget || 0) * 1.8) / 4)} to
-              meet net reward/risk 1.2 when the whole risk budget can be used.
-              Whole shares, a later ask and the chart can reduce that allowance.
-            </p>
-            <p className="mt-2 text-xs text-slate-400">
-              Each quantity uses the largest of your execution reserve, ₹5, two
-              spreads × quantity and two ticks × quantity. Tax rounding stays at
-              least ₹1. Purchase value is capped at ₹5,000; cash and all costs
-              must fit ₹9,500. Costs stay inside the ₹50 planned-risk cap.
-              Targets remain 3× the original chart stop distance; no chasing or
-              moving the target.
-            </p>
-            <p className="mt-2 text-xs text-amber-200">
-              One 3R entry per day across the shared account. No leverage or
-              broker orders. Zero candidates is valid. Refresh other open app
-              tabs before saving; old scanner versions cannot write the new
-              backup format.
-            </p>
-            <Link
-              href="/cash-plan"
-              className="mt-3 inline-block text-sm text-teal-300 underline"
-            >
-              Read the active 3R rules and cost examples
-            </Link>
-          </section>
+              now={now}
+              scanBusy={busy}
+              recheck={() => void run(selected)}
+            />
+          </details>
+          <details id="scanner-guide" className={card}>
+            <summary className="font-semibold">
+              Session guide &amp; ONGC practice demo
+            </summary>
+            <div className="mt-5 space-y-5">
+              <section
+                id="scanner-demo"
+                className={`${card} scroll-mt-6 border-indigo-700`}
+              >
+                <h2 className="font-semibold">
+                  Practise first: ONGC demo mode
+                </h2>
+                <p className="mt-2 text-sm text-slate-300">
+                  Walk through fictional data verification, charges and a 3R
+                  entry. Practise stop-loss, target-hit and 30-minute time
+                  exits. Demo progress stays in memory; neither journal nor your
+                  three-stock study is changed. Use it when you have no open
+                  paper position to supervise.
+                </p>
+                <Link
+                  href="/market/demo"
+                  className="mt-3 inline-block rounded-xl bg-indigo-700 px-4 py-3 text-sm font-semibold"
+                >
+                  Open ONGC practice demo
+                </Link>
+              </section>
+              <section className={card}>
+                <h2 className="font-semibold">
+                  Your three-share study stays separate
+                </h2>
+                <p className="mt-2 text-sm text-slate-400">
+                  Scanner trades use their own paper journal below and never add
+                  to the study’s 100-trade / 50-session results. Continue the
+                  fixed study in{" "}
+                  <Link href="/signals" className="text-teal-300 underline">
+                    Practice
+                  </Link>
+                  . Scanner candidates outside that list are exploratory
+                  observations.
+                </p>
+                <p className="mt-2 text-xs text-slate-400">
+                  The shortlist uses the entered scenario. Before a paper entry,
+                  the scanner journal applies the remaining combined cash and
+                  loss limits across both journals. Study shares can only be
+                  entered in Practice.
+                </p>
+              </section>
+              <ScannerMondayChecklist hasCandidate={Boolean(selected)} />
+              <section className={card}>
+                <h2 className="font-semibold">Cost headroom</h2>
+                <p className="mt-2 text-sm text-slate-300">
+                  At a 3R price target, this budget permits total costs and
+                  reserves of at most{" "}
+                  {money(((config.value?.riskBudget || 0) * 1.8) / 4)} to meet
+                  net reward/risk 1.2 when the whole risk budget can be used.
+                  Whole shares, a later ask and the chart can reduce that
+                  allowance.
+                </p>
+                <p className="mt-2 text-xs text-slate-400">
+                  Each quantity uses the largest of your execution reserve, ₹5,
+                  two spreads × quantity and two ticks × quantity. Tax rounding
+                  stays at least ₹1. Purchase value is capped at ₹5,000; cash
+                  and all costs must fit ₹9,500. Costs stay inside the ₹50
+                  planned-risk cap. Targets remain 3× the original chart stop
+                  distance; no chasing or moving the target.
+                </p>
+                <p className="mt-2 text-xs text-amber-200">
+                  One 3R entry per day across the shared account. No leverage or
+                  broker orders. Zero candidates is valid. Refresh other open
+                  app tabs before saving; old scanner versions cannot write the
+                  new backup format.
+                </p>
+                <Link
+                  href="/cash-plan"
+                  className="mt-3 inline-block text-sm text-teal-300 underline"
+                >
+                  Read the active 3R rules and cost examples
+                </Link>
+              </section>
+            </div>
+          </details>
         </div>
       </details>
       <p className="text-xs text-slate-500">

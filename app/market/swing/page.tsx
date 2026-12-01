@@ -1,5 +1,10 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import AutoScanControl from "@/components/AutoScanControl";
+import RadarResults from "@/components/RadarResults";
+import RadarPopup from "@/components/RadarPopup";
+import { useForegroundScan } from "@/hooks/useForegroundScan";
+import { radarCandidate } from "@/lib/stockRadar";
 import ScanModeSwitch from "@/components/ScanModeSwitch";
 import ManualTradePlan from "@/components/ManualTradePlan";
 import { validManualPlan } from "@/lib/manualTradePlan";
@@ -10,6 +15,7 @@ import MyReviewList from "@/components/MyReviewList";
 import { runScannerFeed } from "@/lib/candleFeedLock";
 import {
   fetchSwingScan,
+  fetchSwingRadarQuotes,
   fetchSwingQuote,
   recheckSwing,
   type SwingScan,
@@ -167,9 +173,7 @@ export default function SwingPage() {
   const journal = useSwingBook();
   const [scan, setScan] = useState<SwingScan | null>(null),
     [saved, setSaved] = useState(false),
-    [selected, setSelected] = useState(""),
-    [query, setQuery] = useState(""),
-    [filter, setFilter] = useState("ALL");
+    [selected, setSelected] = useState("");
   const [quotes, setQuotes] = useState<Record<string, PriceData>>({}),
     [clock, setClock] = useState<Date | null>(null),
     [busy, setBusy] = useState(false),
@@ -307,18 +311,45 @@ export default function SwingPage() {
     }
     return r;
   });
-  const visible = rows
-    .filter(
-      (r) =>
-        (filter === "ALL" || r.status === filter) &&
-        `${r.symbol} ${scan?.universe.members.find((m) => m.symbol === r.symbol)?.name || ""}`
-          .toLowerCase()
-          .includes(query.toLowerCase().trim()),
-    )
-    .sort(
-      (a, b) =>
-        order[a.status] - order[b.status] || a.symbol.localeCompare(b.symbol),
-    );
+  const candidates = useMemo(() => {
+    if (!scan || saved || busy || !clock) return [];
+    return scan.results.flatMap((r) => {
+      const c = radarCandidate(
+        r.reviewPlan,
+        swingEvidence(r, scan.checkedAt),
+        quotes[r.symbol],
+        clock,
+      );
+      return c ? [c] : [];
+    });
+  }, [scan, saved, busy, clock, quotes]);
+  const autoScan = useForegroundScan({
+    mode: "SWING",
+    busy,
+    reviewing: !!selected,
+    failed: !!error || !!scan?.results.some((r) => r.status === "DATA"),
+    run: () => run(),
+  });
+  const radarRows = rows.map((r) => ({
+    symbol: r.symbol,
+    name:
+      scan?.universe.members.find((m) => m.symbol === r.symbol)?.name ||
+      r.symbol,
+    price: quotes[r.symbol]?.price || r.close,
+    time: quotes[r.symbol]?.exchangeTime,
+    direction: candidates.some((c) => c.symbol === r.symbol)
+      ? ("BUY" as const)
+      : r.status === "DATA" ||
+          saved ||
+          (!!r.setup && !!quoteProblem(quotes[r.symbol], now))
+        ? ("DATA" as const)
+        : ("WAIT" as const),
+    reason:
+      candidates.find((c) => c.symbol === r.symbol)?.reason ||
+      (r.setup
+        ? `Daily pattern: ${r.reasons[0] || "Review its trigger and validity."} Recheck the current quote before use.`
+        : r.reasons[0] || "No current daily pattern."),
+  }));
   async function run(symbol?: string) {
     if (controller.current || writing.current || document.hidden) return;
     const ac = new AbortController();
@@ -381,7 +412,24 @@ export default function SwingPage() {
             setProgress(`Daily history: ${n} / 50`),
           );
           ac.signal.throwIfAborted();
+          const patternSymbols = value.results
+            .filter((r) => r.setup?.validOn === istDateKey())
+            .map((r) => r.symbol);
+          const freshQuotes = await fetchSwingRadarQuotes(
+            patternSymbols,
+            ac.signal,
+          );
+          ac.signal.throwIfAborted();
+          setQuotes(freshQuotes);
           setScan(value);
+          if (!scan)
+            setTimeout(
+              () =>
+                document
+                  .getElementById("swing-results")
+                  ?.scrollIntoView?.({ behavior: "smooth", block: "start" }),
+              50,
+            );
           await reviewList.update(
             Object.fromEntries(
               value.results.map((r) => [
@@ -458,29 +506,18 @@ export default function SwingPage() {
   return (
     <div className="space-y-5 pb-12">
       <ScanModeSwitch mode="swing" />
-      <header className="scanner-hero">
-        <p className="text-xs font-semibold text-teal-200">
-          Paper research · daily pullback pilot
+      <header>
+        <p className="text-xs text-teal-200">
+          Paper research · delivery buys only
         </p>
-        <h1 className="mt-2 text-3xl font-semibold">
+        <h1 className="mt-1 text-2xl font-semibold">
           Swing · 3–5 trading days
         </h1>
-        <p className="mt-3 text-sm text-slate-300">
-          Scan completed daily charts. Open a trade plan and choose your
-          quantity. Review price loss, brokerage and taxes separately.
+        <p className="mt-2 text-sm text-slate-400">
+          Scan → review the reason → check chart & delivery costs.
         </p>
-        <nav className="mt-4 flex flex-wrap gap-5 text-sm text-teal-200">
-          <a href="#swing-results" className="underline">
-            Candidates
-          </a>
-          <a href="#swing-journal" className="underline">
-            Open trades & history
-          </a>
-          <a href="#swing-help" className="underline">
-            How it works
-          </a>
-        </nav>
       </header>
+      <RadarPopup candidates={candidates} open={choose} />
       {(error || journal.error) && (
         <p
           role="alert"
@@ -494,207 +531,108 @@ export default function SwingPage() {
           {message}
         </p>
       )}
-      <section className="scanner-card">
-        <h2 className="text-xl font-semibold">1. Scan daily setups</h2>
-        <p className="mt-2 text-sm text-slate-300">
-          Nifty 50 · long cash shares · no leverage. Today’s daily candle is
-          used only after 4 PM IST.
-        </p>
-        <p className="mt-2 text-xs text-slate-400">
-          Keep this tab visible. One scan loads daily history; quotes are
-          fetched only when you review a share.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-3">
-          <button
-            className="scanner-primary"
-            disabled={busy || !clock}
-            onClick={() => void run()}
-          >
-            {busy ? progress || "Working…" : "Scan swing setups"}
-          </button>
-          {controller.current && (
-            <button
-              className="rounded-xl border border-slate-600 px-4 py-3 text-sm"
-              onClick={() => controller.current?.abort()}
-            >
-              Cancel scan
-            </button>
-          )}
-        </div>
-        <p className="mt-3 text-sm text-slate-400">
-          Your quantity and loss planning are manual. The existing paper journal
-          keeps its own rules; it does not hide the plans shown here.
-        </p>
-      </section>
-      <MyReviewList
-        mode="SWING"
-        items={reviewList.items}
-        busy={busy}
-        error={reviewList.error}
-        message={reviewList.message}
-        open={choose}
-        recheck={(symbol) => {
-          choose(symbol);
-          void run(symbol);
-        }}
-        remove={(symbol) => void reviewList.remove(symbol)}
-      />
-      <section id="swing-results" className="scanner-card scroll-mt-28">
-        <div className="flex flex-wrap justify-between gap-2">
-          <h2 className="text-xl font-semibold">2. Candidates</h2>
-          <span className="text-sm text-slate-400">{rows.length} checked</span>
-        </div>
-        {scan && (
+      <div hidden={!!selected} className="space-y-4">
+        <section className="scanner-card">
+          <h2 className="text-xl font-semibold">Scan daily setups</h2>
+          <p className="mt-2 text-sm text-slate-300">
+            Nifty 50 · long cash shares · no leverage. Today’s daily candle is
+            used only after 4 PM IST.
+          </p>
           <p className="mt-2 text-xs text-slate-400">
-            Fetched{" "}
-            {new Date(scan.checkedAt).toLocaleString("en-IN", {
-              timeZone: "Asia/Kolkata",
-            })}{" "}
-            IST · {rows.filter((r) => validManualPlan(r.reviewPlan)).length}{" "}
-            chart plans available · qualification checks shown separately
+            Keep this tab visible. Quotes are fetched only for current daily
+            patterns or a share you recheck.
           </p>
-        )}
-        {saved && (
-          <p className="mt-3 rounded-xl bg-amber-950/40 p-3 text-sm text-amber-200">
-            Saved scan: reference only. Recheck the selected share before
-            reviewing an entry.
-          </p>
-        )}
-        {!rows.length ? (
-          <p className="mt-4 text-sm text-slate-400">
-            Run a scan to see every share and its reason.
-          </p>
-        ) : (
-          <>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {["ALL", "WATCH", "REVIEW", "SKIP", "DATA"].map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={filter === key}
-                  className={`rounded-lg border px-3 py-2 text-xs ${filter === key ? "border-teal-400 bg-teal-950 text-teal-100" : "border-slate-700 text-slate-300"}`}
-                  onClick={() => setFilter(key)}
-                >
-                  {key === "ALL" ? "All" : labels[key as keyof typeof labels]} (
-                  {key === "ALL"
-                    ? rows.length
-                    : rows.filter((r) => r.status === key).length}
-                  )
-                </button>
-              ))}
-            </div>
-            <label className="mt-4 block text-sm">
-              Find a share
-              <input
-                className={input}
-                type="search"
-                placeholder="Name or symbol, e.g. SBIN"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
-            <p className="my-3 text-xs text-slate-400">
-              Showing {visible.length} of {rows.length}. Alphabetical within
-              each status; not a profit ranking.
-            </p>
-            {!visible.length && (
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button
+              className="scanner-primary"
+              disabled={busy || !clock}
+              onClick={() => void run()}
+            >
+              {busy ? progress || "Working…" : "Scan swing setups"}
+            </button>
+            {controller.current && (
               <button
-                className="text-sm text-teal-200 underline"
-                onClick={() => {
-                  setQuery("");
-                  setFilter("ALL");
-                }}
+                className="rounded-xl border border-slate-600 px-4 py-3 text-sm"
+                onClick={() => controller.current?.abort()}
               >
-                Show all shares
+                Cancel scan
               </button>
             )}
-            <div className="grid gap-3 sm:grid-cols-2">
-              {visible.map((r) => (
-                <article
-                  aria-label={`${r.symbol} swing result`}
-                  key={r.symbol}
-                  className="min-w-0 rounded-xl border border-slate-700 p-4"
-                >
-                  <div className="flex flex-wrap justify-between gap-2">
-                    <h3 className="font-semibold">{r.symbol}</h3>
-                    <span
-                      className={`rounded-md px-2 py-1 text-xs ${r.status === "WATCH" || r.status === "REVIEW" ? "bg-teal-950 text-teal-200" : "bg-slate-800 text-slate-300"}`}
-                    >
-                      {labels[r.status]}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-slate-400">
-                    {
-                      scan?.universe.members.find((m) => m.symbol === r.symbol)
-                        ?.name
-                    }
-                  </p>
-                  {r.close !== undefined && (
-                    <p className="mt-3 text-sm">
-                      Daily close {money(r.close)} · {r.day}
-                    </p>
-                  )}
-                  <p className="mt-3 text-sm leading-relaxed text-slate-300">
-                    {r.reasons[0]}
-                  </p>
-                  <details className="mt-3">
-                    <summary className="cursor-pointer text-sm text-teal-200">
-                      Why {r.symbol} qualifies or not
-                    </summary>
-                    <ul className="mt-3 space-y-2 text-sm">
-                      {r.passed.map((x) => (
-                        <li key={x} className="text-teal-200">
-                          ✓ {x}
-                        </li>
-                      ))}
-                      {r.reasons.map((x) => (
-                        <li key={x} className="text-slate-300">
-                          • {x}
-                        </li>
-                      ))}
-                    </ul>
-                    {r.setup && (
-                      <p className="mt-3 text-sm">
-                        Trigger {money(r.setup.trigger)} · stop{" "}
-                        {money(r.setup.stop)} · target {money(r.setup.target)}.
-                        Valid next session: {r.setup.validOn}.
-                      </p>
-                    )}
-                    {r.plan && <Plan plan={r.plan} />}
-                  </details>
-                  <button
-                    disabled={busy}
-                    className="mt-4 min-h-11 text-sm font-medium text-teal-200 underline disabled:opacity-40"
-                    onClick={() => choose(r.symbol)}
-                  >
-                    View plan {r.symbol}
-                  </button>
-                  <button
-                    className="ml-2 mt-3 min-h-11 rounded-lg border border-slate-600 px-3 text-sm disabled:opacity-50"
-                    disabled={
-                      !reviewList.ready ||
-                      busy ||
-                      reviewList.items.some((i) => i.symbol === r.symbol)
-                    }
-                    onClick={() => saveReview(r.symbol)}
-                  >
-                    {reviewList.items.some((i) => i.symbol === r.symbol)
-                      ? `Saved ${r.symbol}`
-                      : `Save ${r.symbol}`}
-                  </button>
-                </article>
-              ))}
-            </div>
-          </>
-        )}
-      </section>
+          </div>
+          <p className="mt-3 text-sm text-slate-400">
+            Your quantity and loss planning are manual. The existing paper
+            journal keeps its own rules; it does not hide the plans shown here.
+          </p>
+          <AutoScanControl
+            mode="SWING"
+            enabled={autoScan.enabled}
+            status={autoScan.status}
+            toggle={autoScan.setEnabled}
+          />
+        </section>
+        <details className="scanner-card">
+          <summary className="cursor-pointer text-sm font-semibold">
+            My review list · {reviewList.items.length}/5 saved
+          </summary>
+          <MyReviewList
+            mode="SWING"
+            items={reviewList.items}
+            busy={busy}
+            error={reviewList.error}
+            message={reviewList.message}
+            open={choose}
+            recheck={(symbol) => {
+              choose(symbol);
+              void run(symbol);
+            }}
+            remove={(symbol) => void reviewList.remove(symbol)}
+          />
+        </details>
+        <RadarResults
+          rows={radarRows}
+          busy={busy}
+          saved={saved}
+          completedAt={scan?.checkedAt}
+          open={choose}
+          save={reviewList.ready ? saveReview : undefined}
+          savedSymbols={reviewList.items.map((i) => i.symbol)}
+          swing
+        />
+      </div>
       {selected && (
         <section id="swing-review" className="scanner-card scroll-mt-28">
-          <h2 className="text-xl font-semibold">3. Review {selected}</h2>
+          <button
+            className="mb-3 min-h-11 text-sm text-teal-200"
+            onClick={() => {
+              setSelected("");
+              window.scrollTo({ top: 0 });
+            }}
+          >
+            ← Back to radar
+          </button>
+          <h2 className="text-xl font-semibold">Review {selected}</h2>
+          {autoScan.enabled && (
+            <p className="mt-2 text-xs text-slate-400">
+              Auto scan is paused while you review. Return to radar to resume.
+            </p>
+          )}
           <p className="mt-2 text-sm text-slate-300">
             Events and corporate actions are not automatically verified. Use the
             broker chart and official filings before entry.
           </p>
+          <button
+            className="mr-2 mt-4 min-h-11 rounded-xl border border-slate-600 px-3 text-sm disabled:opacity-50"
+            disabled={
+              !reviewList.ready ||
+              busy ||
+              reviewList.items.some((i) => i.symbol === selected)
+            }
+            onClick={() => saveReview(selected)}
+          >
+            {reviewList.items.some((i) => i.symbol === selected)
+              ? `Saved ${selected}`
+              : `Save ${selected}`}
+          </button>
           <button
             className="scanner-primary mt-4"
             disabled={busy}
@@ -887,8 +825,14 @@ export default function SwingPage() {
           </details>
         </section>
       )}
-      <section id="swing-journal" className="scanner-card scroll-mt-28">
-        <h2 className="text-xl font-semibold">Swing paper journal</h2>
+      <details
+        id="swing-journal"
+        className="scanner-card scroll-mt-28"
+        open={stats.open > 0}
+      >
+        <summary className="cursor-pointer font-semibold">
+          Swing paper journal · {stats.open} open
+        </summary>
         <p className="mt-2 text-sm text-slate-300">
           {stats.open} open · {stats.closed} closed · net {money(stats.net)}{" "}
           after recorded costs. Separate from intraday performance.
@@ -1039,7 +983,7 @@ export default function SwingPage() {
             journal is never silently overwritten.
           </p>
         </details>
-      </section>
+      </details>
       <details id="swing-help" className="scanner-card">
         <summary className="cursor-pointer font-semibold">
           How this pilot works
