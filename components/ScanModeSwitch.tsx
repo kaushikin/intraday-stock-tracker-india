@@ -2,17 +2,18 @@ import Link from "next/link";
 export default function ScanModeSwitch({
   mode,
 }: {
-  mode: "intraday" | "swing";
+  mode: "intraday" | "swing" | "options";
 }) {
   return (
     <nav
       aria-label="Scan mode"
-      className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-700 bg-slate-900 p-2"
+      className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-700 bg-slate-900 p-2"
     >
       {(
         [
           ["intraday", "Intraday", "/market"],
           ["swing", "Swing · 3–5 days", "/market/swing"],
+          ["options", "CE / PE", "/market/options"],
         ] as const
       ).map(([key, label, url]) => (
         <Link

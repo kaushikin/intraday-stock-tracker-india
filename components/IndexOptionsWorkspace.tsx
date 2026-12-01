@@ -1,0 +1,687 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import ScanModeSwitch from "./ScanModeSwitch";
+import TradePlanChart from "./TradePlanChart";
+import {
+  assessOption,
+  optionQuoteIssue,
+  optionsWindow,
+  OPTIONS_FEE_SOURCES,
+  type OptionIndex,
+  type OptionInputs,
+  type OptionKind,
+  type OptionsSnapshot,
+} from "@/lib/indexOptions";
+import {
+  OPTIONS_LOG_KEY,
+  parseOptionsLog,
+  saveOptionsPlan,
+  type OptionRecord,
+} from "@/lib/optionsPaperLog";
+const money = (n: number | undefined) =>
+  n === undefined || !Number.isFinite(n)
+    ? "—"
+    : "₹" +
+      n.toLocaleString("en-IN", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+const stamp = (s: string | undefined) =>
+  s
+    ? new Date(s).toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }) + " IST"
+    : "Unavailable";
+const panel = "rounded-2xl border border-slate-700 bg-slate-900 p-4 sm:p-5";
+const button =
+  "rounded-xl bg-teal-300 px-4 py-3 font-semibold text-slate-950 disabled:opacity-40";
+const inputClass =
+  "mt-2 w-full min-w-0 rounded-xl border border-slate-600 bg-slate-950 px-3 py-3 text-white";
+export default function IndexOptionsWorkspace() {
+  const [index, setIndex] = useState<OptionIndex>("NIFTY"),
+    [kind, setKind] = useState<OptionKind>("CE");
+  const [snapshot, setSnapshot] = useState<OptionsSnapshot | null>(null),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [message, setMessage] = useState("");
+  const [now, setNow] = useState<Date | null>(null),
+    [cooldown, setCooldown] = useState(0),
+    [records, setRecords] = useState<OptionRecord[]>([]),
+    [storageError, setStorageError] = useState("");
+  const [entry, setEntry] = useState(""),
+    [stop, setStop] = useState(""),
+    [target, setTarget] = useState(""),
+    [lots, setLots] = useState("1"),
+    [brokerage, setBrokerage] = useState("65"),
+    [reserve, setReserve] = useState("0"),
+    [ack, setAck] = useState(false);
+  const request = useRef<AbortController | null>(null),
+    serial = useRef(0);
+  function loadRecords() {
+    try {
+      setRecords(parseOptionsLog(localStorage.getItem(OPTIONS_LOG_KEY)));
+      setStorageError("");
+    } catch (e) {
+      setStorageError((e as Error).message);
+    }
+  }
+  useEffect(() => {
+    setNow(new Date());
+    loadRecords();
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    const hidden = () => {
+      if (document.hidden) {
+        serial.current++;
+        request.current?.abort();
+        setBusy(false);
+        setAck(false);
+      }
+    };
+    const storage = (e: StorageEvent) => {
+      if (e.key === OPTIONS_LOG_KEY) loadRecords();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("storage", storage);
+    return () => {
+      serial.current++;
+      request.current?.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("storage", storage);
+    };
+  }, []);
+  async function refresh(expiry?: string, symbol?: string) {
+    if (document.hidden || busy || Date.now() < cooldown) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const id = ++serial.current;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setAck(false);
+    try {
+      const response = await fetch("/api/market/options", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          underlying: index,
+          ...(expiry ? { expiry } : {}),
+          ...(symbol ? { symbol } : {}),
+        }),
+        signal: controller.signal,
+      });
+      const data = await response.json();
+      if (id !== serial.current || document.hidden) return;
+      if (!response.ok || !data.success) {
+        setCooldown(
+          Date.now() + Math.max(30000, Number(data.retryAfterMs) || 0),
+        );
+        throw Error(data.error || "Option data unavailable.");
+      }
+      const next = data.snapshot as OptionsSnapshot;
+      if (
+        next.underlying !== index ||
+        !Array.isArray(next.rows) ||
+        (symbol && next.selected?.contract.symbol !== symbol)
+      )
+        throw Error("Option response did not match your selection.");
+      const same =
+        snapshot?.selected?.contract.symbol === next.selected?.contract.symbol;
+      setSnapshot(next);
+      setNow(new Date());
+      setCooldown(Date.now() + 5000);
+      if (!symbol && next.bias.side !== "WAIT") setKind(next.bias.side);
+      if (next.selected && !same) {
+        setEntry(
+          String(next.selected.quote.ask || next.selected.quote.price || ""),
+        );
+        setStop("");
+        setTarget("");
+        setLots("1");
+      }
+    } catch (e) {
+      if (id === serial.current && !controller.signal.aborted) {
+        setError((e as Error).message);
+        setSnapshot(null);
+      }
+    } finally {
+      if (id === serial.current) setBusy(false);
+    }
+  }
+  function changeIndex(value: OptionIndex) {
+    serial.current++;
+    request.current?.abort();
+    setIndex(value);
+    setSnapshot(null);
+    setBusy(false);
+    setError("");
+    setMessage("");
+    setAck(false);
+    setCooldown(0);
+  }
+  const p: OptionInputs = {
+    lots: Number(lots),
+    entry: Number(entry),
+    stop: Number(stop),
+    target: Number(target),
+    brokerage: Number(brokerage),
+    reserve: Number(reserve),
+  };
+  const check =
+      snapshot?.selected && now ? assessOption(snapshot, p, now) : null,
+    selected = snapshot?.selected;
+  const unavailable = busy || !!(now && now.getTime() < cooldown);
+  const snapshotExpired =
+    !snapshot || !now || now.getTime() - Date.parse(snapshot.checkedAt) > 30000;
+  async function save() {
+    if (!snapshot || busy || !ack || document.hidden) return;
+    try {
+      setMessage(await saveOptionsPlan(snapshot, p));
+      loadRecords();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  function exportLog() {
+    try {
+      const rows = parseOptionsLog(localStorage.getItem(OPTIONS_LOG_KEY)),
+        url = URL.createObjectURL(
+          new Blob(
+            [
+              JSON.stringify(
+                { purpose: "paper-plans-not-fills", rows },
+                null,
+                2,
+              ),
+            ],
+            { type: "application/json" },
+          ),
+        );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "ce-pe-paper-plans.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  const numberField = (
+    label: string,
+    value: string,
+    set: (v: string) => void,
+    step: string,
+    min: string,
+  ) => (
+    <label className="block min-w-0 text-sm">
+      {label}
+      <input
+        type="number"
+        inputMode="decimal"
+        step={step}
+        min={min}
+        value={value}
+        disabled={busy}
+        onChange={(e) => {
+          set(e.target.value);
+          setAck(false);
+        }}
+        className={inputClass}
+      />
+    </label>
+  );
+  return (
+    <div className="space-y-5 pb-12">
+      <ScanModeSwitch mode="options" />
+      <header>
+        <p className="text-sm text-teal-200">
+          Nifty & Bank Nifty · paper research
+        </p>
+        <h1 className="mt-2 text-2xl font-semibold">Calls & Puts, clearly</h1>
+        <p className="mt-2 text-slate-300">
+          Choose an index → review a contract → check premium and costs.
+        </p>
+      </header>
+      <div className="grid grid-cols-2 gap-2" aria-label="Choose index">
+        {(["NIFTY", "BANKNIFTY"] as const).map((v) => (
+          <button
+            key={v}
+            aria-pressed={index === v}
+            onClick={() => changeIndex(v)}
+            className={
+              "rounded-xl border p-3 font-semibold " +
+              (index === v
+                ? "border-teal-300 bg-teal-950 text-teal-200"
+                : "border-slate-600")
+            }
+          >
+            {v === "NIFTY" ? "Nifty" : "Bank Nifty"}
+          </button>
+        ))}
+      </div>
+      <p className="rounded-xl border border-amber-800 bg-amber-950/20 p-3 text-sm text-amber-100">
+        Paper review only · 09:45–14:45 IST. Buy CE = an upward view; Buy PE = a
+        downward view. Both buy an option; neither shorts it. Time decay and
+        volatility can reduce its premium even when the index moves your way.
+      </p>
+      {now && !optionsWindow(now) && (
+        <p role="status" className="text-sm text-amber-200">
+          Outside the paper-review window. You can inspect contract data, but
+          new plans remain Wait.
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="rounded-xl bg-red-950 p-3 text-red-100">
+          {error}
+        </p>
+      )}
+      {message && (
+        <p role="status" className="rounded-xl bg-teal-950 p-3 text-teal-100">
+          {message}
+        </p>
+      )}
+      {!busy && now && now.getTime() < cooldown && (
+        <p className="text-xs text-slate-400" role="status">
+          Refresh available in {Math.ceil((cooldown - now.getTime()) / 1000)}{" "}
+          seconds.
+        </p>
+      )}
+      {!selected ? (
+        <>
+          <section className={panel}>
+            <div className="flex flex-wrap items-end gap-3">
+              {snapshot && (
+                <label className="min-w-0 flex-1 text-sm">
+                  Expiry
+                  <select
+                    value={snapshot.expiry}
+                    disabled={unavailable}
+                    onChange={(e) => refresh(e.target.value)}
+                    className={inputClass}
+                  >
+                    {snapshot.expiries.map((e) => (
+                      <option key={e} value={e}>
+                        {e}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <button
+                disabled={unavailable}
+                onClick={() => refresh(snapshot?.expiry)}
+                className={button}
+              >
+                {busy ? "Checking…" : "Check CE / PE"}
+              </button>
+            </div>
+            <p className="mt-3 text-xs text-slate-400">
+              Manual refresh · a few nearby strikes · no background scans.
+              Expiry-day contracts are excluded from this first paper version.
+              Uses your existing Angel connection.
+            </p>
+          </section>
+          {snapshot && (
+            <>
+              <section className={panel} aria-label="Index direction">
+                <p className="text-sm text-slate-400">
+                  {index} index {money(snapshot.spot)} ·{" "}
+                  {stamp(snapshot.checkedAt)}
+                </p>
+                <h2 className="mt-2 text-xl font-semibold">
+                  {snapshotExpired
+                    ? "Refresh needed"
+                    : !now ||
+                        !optionsWindow(now) ||
+                        snapshot.bias.side === "WAIT"
+                      ? "Wait"
+                      : snapshot.bias.side + " to review"}
+                </h2>
+                <p className="mt-2 text-sm text-slate-300">
+                  {snapshot.bias.reason}
+                </p>
+                <p className="mt-2 text-xs text-slate-400">
+                  Trend context, not a prediction or an option entry signal.
+                </p>
+              </section>
+              <div className="grid grid-cols-2 gap-2" aria-label="Option type">
+                {(["CE", "PE"] as const).map((k) => (
+                  <button
+                    key={k}
+                    onClick={() => setKind(k)}
+                    aria-pressed={kind === k}
+                    className={
+                      "rounded-xl border p-3 " +
+                      (kind === k
+                        ? "border-teal-300 bg-teal-950"
+                        : "border-slate-600")
+                    }
+                  >
+                    {k === "CE" ? "CE · Calls" : "PE · Puts"}
+                  </button>
+                ))}
+              </div>
+              <div className="space-y-3">
+                {snapshot.rows
+                  .filter((r) => r.contract.kind === kind)
+                  .map(({ contract: c, quote: q }) => {
+                    const issue = now
+                      ? optionQuoteIssue(q, now)
+                      : "Checking time…";
+                    return (
+                      <article
+                        key={c.symbol}
+                        className={panel}
+                        aria-label={c.symbol + " option"}
+                      >
+                        <h3 className="font-semibold">
+                          {c.strike.toLocaleString("en-IN")} {c.kind}{" "}
+                          <span className="text-sm font-normal text-slate-400">
+                            · {c.expiry}
+                          </span>
+                        </h3>
+                        <p className="mt-1 text-sm text-slate-300">
+                          1 lot = {c.lotSize} units · Premium {money(q.price)}
+                        </p>
+                        <p className="mt-1 text-sm">
+                          Buy quote {money(q.ask)} · Sell quote {money(q.bid)}
+                        </p>
+                        <p
+                          className={
+                            "mt-2 text-sm " +
+                            (issue ? "text-amber-200" : "text-teal-200")
+                          }
+                        >
+                          {issue ||
+                            "Quote checks pass. Review your premium plan next."}
+                        </p>
+                        <button
+                          disabled={unavailable}
+                          onClick={() => refresh(c.expiry, c.symbol)}
+                          className={"mt-3 " + button}
+                        >
+                          Review {c.strike} {c.kind}
+                        </button>
+                      </article>
+                    );
+                  })}
+              </div>
+            </>
+          )}
+        </>
+      ) : (
+        <section className={panel} aria-label="Option paper review">
+          <button
+            className="text-teal-200 underline"
+            disabled={busy}
+            onClick={() => {
+              setSnapshot((s) => (s ? { ...s, selected: undefined } : s));
+              setAck(false);
+              setMessage("");
+            }}
+          >
+            ← Back to contracts
+          </button>
+          <h2 className="mt-4 text-xl font-semibold">
+            Buy {selected.contract.kind} ·{" "}
+            {selected.contract.strike.toLocaleString("en-IN")}
+          </h2>
+          <p className="mt-1 break-words text-sm text-slate-300">
+            {selected.contract.underlying} · Expiry {selected.contract.expiry} ·{" "}
+            {selected.contract.lotSize} units per lot
+          </p>
+          <p className="mt-2 text-sm text-slate-400">
+            Quote {stamp(selected.quote.feedTime)} · Tick{" "}
+            {money(selected.contract.tick)}
+          </p>
+          <button
+            disabled={unavailable}
+            className={"mt-3 " + button}
+            onClick={() =>
+              refresh(selected.contract.expiry, selected.contract.symbol)
+            }
+          >
+            {busy ? "Refreshing…" : "Refresh this contract"}
+          </button>
+          <div
+            className={
+              "mt-4 rounded-xl border p-3 " +
+              (check?.ok
+                ? "border-teal-600 bg-teal-950"
+                : "border-amber-800 bg-amber-950/20")
+            }
+            role="status"
+          >
+            <h3 className="font-semibold">
+              {check?.ok ? "Paper checks passed" : "Wait"}
+            </h3>
+            {check?.ok ? (
+              <p className="mt-1 text-sm">
+                Review event risk and Angel availability before saving. No
+                probability of profit is claimed.
+              </p>
+            ) : (
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+                {check?.reasons.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <details className="mt-4 text-sm">
+            <summary className="cursor-pointer py-2 text-teal-200">
+              Why this direction?
+            </summary>
+            <p className="mt-2">{snapshot!.bias.reason}</p>
+            <p className="mt-2">
+              The rule compares completed 5-minute and 15-minute index trends.
+              The option must separately have recent trades, usable quotes,
+              enough depth and a workable premium plan. IV and Greeks are not
+              included in this first version; do not treat the trend as a full
+              options valuation.
+            </p>
+            <p className="mt-2">
+              Volume: {selected.quote.volume ?? "unavailable"} · Open interest:{" "}
+              {selected.quote.oi ?? "unavailable"} (context only)
+            </p>
+          </details>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            {numberField("Lots", lots, setLots, "1", "1")}
+            {numberField(
+              "Entry premium ₹",
+              entry,
+              setEntry,
+              String(selected.contract.tick),
+              "0",
+            )}
+            {numberField(
+              "Stop premium ₹",
+              stop,
+              setStop,
+              String(selected.contract.tick),
+              "0",
+            )}
+            {numberField(
+              "Target premium ₹",
+              target,
+              setTarget,
+              String(selected.contract.tick),
+              "0",
+            )}
+          </div>
+          <p className="mt-2 text-xs text-slate-400">
+            For both CE and PE purchases: stop premium below entry, target
+            premium above entry. Choose your own levels; the app does not size
+            your risk.
+          </p>
+          <TradePlanChart
+            plan={{
+              version: 1,
+              symbol: selected.contract.symbol,
+              mode: "INTRADAY",
+              side: "BUY",
+              asOf: snapshot!.checkedAt,
+              entry: p.entry,
+              stop: p.stop,
+              target: p.target,
+              tick: selected.contract.tick,
+              basis: "Manually entered option premium levels",
+            }}
+            candles={selected.candles}
+            entry={p.entry}
+            stop={p.stop}
+            target={p.target}
+          />
+          <details className="mt-4 rounded-xl border border-slate-700 p-3">
+            <summary className="cursor-pointer text-sm">
+              Charges & execution reserve · custom brokerage{" "}
+              {money(p.brokerage)}
+            </summary>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              {numberField(
+                "Brokerage total ₹",
+                brokerage,
+                setBrokerage,
+                "1",
+                "0",
+              )}
+              {numberField("Extra reserve ₹", reserve, setReserve, "1", "0")}
+            </div>
+            <p className="mt-3 text-xs text-slate-400">
+              Custom ₹65 total for one buy and one sell, not a verified Angel
+              tariff. Estimates include sell-premium STT 0.15%, NSE
+              transaction/IPFT charges, SEBI fees, buy stamp duty and trading
+              GST. Exercise/expiry settlement and extra orders are excluded.
+            </p>
+            <p className="mt-2 text-xs">
+              <a
+                className="text-teal-200 underline"
+                href={OPTIONS_FEE_SOURCES.exchange}
+                target="_blank"
+                rel="noreferrer"
+              >
+                NSE fee schedule
+              </a>{" "}
+              ·{" "}
+              <a
+                className="text-teal-200 underline"
+                href={OPTIONS_FEE_SOURCES.stt}
+                target="_blank"
+                rel="noreferrer"
+              >
+                STT schedule
+              </a>
+            </p>
+            {check?.math && (
+              <dl className="mt-3 space-y-1 text-sm">
+                {Object.entries(check.math.targetFees).map(([k, v]) => (
+                  <div key={k} className="flex justify-between gap-2">
+                    <dt>{k}</dt>
+                    <dd>{money(v)}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </details>
+          {check?.math && (
+            <>
+              <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-950 p-3 text-sm">
+                {[
+                  ["Units", String(check.math.units)],
+                  ["Premium outlay", money(check.math.premium)],
+                  ["Price loss at stop", money(check.math.priceLoss)],
+                  ["Charges at stop", money(check.math.stopFees.total)],
+                  ["Total planned loss", money(check.math.totalLoss)],
+                  ["Net gain at target", money(check.math.netTarget)],
+                  ["Net reward / risk", check.math.netRR.toFixed(2) + "×"],
+                ].map(([k, v]) => (
+                  <div key={k}>
+                    <dt className="text-slate-400">{k}</dt>
+                    <dd className="mt-1 font-semibold">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="mt-3 text-sm text-amber-200">
+                A stop does not cap actual loss. The full premium of{" "}
+                {money(check.math.premiumAtRisk)} can be lost, plus charges.{" "}
+                {check.math.netRR < 2
+                  ? "After-cost reward is below twice planned loss. "
+                  : ""}
+                Do not increase lots or widen the stop to force a pass.
+              </p>
+            </>
+          )}
+          <label className="mt-4 flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              checked={ack}
+              disabled={busy || !check?.ok}
+              onChange={(e) => setAck(e.target.checked)}
+              className="mt-1 h-5 w-5 shrink-0"
+            />
+            I reviewed the premium levels, expiry, costs and event risk. Save as
+            a paper plan only.
+          </label>
+          <button
+            className={"mt-4 w-full " + button}
+            disabled={busy || !check?.ok || !ack || !!storageError}
+            onClick={save}
+          >
+            Save options paper plan
+          </button>
+        </section>
+      )}
+      <details className={panel}>
+        <summary className="cursor-pointer font-semibold">
+          Options paper plans · {records.length}
+        </summary>
+        <p className="mt-3 text-sm text-slate-400">
+          Separate from stocks and swing. Planned records only; no fills or
+          profit are recorded automatically. Saved in this browser.
+        </p>
+        {storageError && (
+          <p role="alert" className="mt-2 text-amber-200">
+            {storageError}
+          </p>
+        )}
+        <button
+          className="mt-3 rounded-xl border border-slate-600 p-3 text-sm"
+          onClick={exportLog}
+        >
+          Export options plans
+        </button>
+        <ul className="mt-3 space-y-3">
+          {records
+            .slice(-10)
+            .reverse()
+            .map((r) => (
+              <li key={r.id} className="rounded-xl bg-slate-950 p-3 text-sm">
+                <strong>
+                  {r.contract.underlying} {r.contract.strike} {r.contract.kind}{" "}
+                  · Planned
+                </strong>
+                <p>
+                  {r.contract.expiry} · {r.inputs.lots} lot(s) ·{" "}
+                  {stamp(r.savedAt)}
+                </p>
+                <p>
+                  Premium entry {money(r.inputs.entry)} · Stop{" "}
+                  {money(r.inputs.stop)} · Target {money(r.inputs.target)}
+                </p>
+                <p>
+                  Estimated net target {money(r.netTarget)} · Planned loss{" "}
+                  {money(r.totalLoss)}
+                </p>
+              </li>
+            ))}
+        </ul>
+      </details>
+    </div>
+  );
+}
