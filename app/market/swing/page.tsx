@@ -3,6 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import ScanModeSwitch from "@/components/ScanModeSwitch";
 import ManualTradePlan from "@/components/ManualTradePlan";
 import { validManualPlan } from "@/lib/manualTradePlan";
+import { swingEvidence } from "@/lib/planAssessment";
+import { reviewSnapshot } from "@/lib/reviewList";
+import { useReviewList } from "@/hooks/useReviewList";
+import MyReviewList from "@/components/MyReviewList";
 import { runScannerFeed } from "@/lib/candleFeedLock";
 import {
   fetchSwingScan,
@@ -159,6 +163,7 @@ function Plan({ plan }: { plan: SwingPlan }) {
 }
 
 export default function SwingPage() {
+  const reviewList = useReviewList("SWING");
   const journal = useSwingBook();
   const [scan, setScan] = useState<SwingScan | null>(null),
     [saved, setSaved] = useState(false),
@@ -220,7 +225,20 @@ export default function SwingPage() {
   const now = clock || new Date(0),
     account = swingAccount(journal.book, journal.other, now),
     stats = swingStats(journal.book);
-  const result = scan?.results.find((r) => r.symbol === selected),
+  const savedItem = reviewList.items.find((i) => i.symbol === selected);
+  const currentResult = scan?.results.find((r) => r.symbol === selected);
+  const result =
+      currentResult ||
+      (savedItem?.snapshot
+        ? ({
+            symbol: selected,
+            status: "DATA" as const,
+            reasons: ["Saved chart reference. Recheck this share."],
+            passed: [],
+            reviewPlan: savedItem.snapshot.plan,
+            chart: savedItem.snapshot.candles,
+          } as SwingResult)
+        : undefined),
     setup = result?.setup;
   const review =
     setup && !saved && clock
@@ -331,13 +349,26 @@ export default function SwingPage() {
               ? {
                   ...old,
                   universe: value.universe,
-                  results: old.results.map((r) =>
-                    r.symbol === symbol ? value.result : r,
-                  ),
+                  results: old.results.some((r) => r.symbol === symbol)
+                    ? old.results.map((r) =>
+                        r.symbol === symbol ? value.result : r,
+                      )
+                    : [...old.results, value.result],
                   checkedAt: new Date().toISOString(),
                 }
-              : null,
+              : {
+                  universe: value.universe,
+                  results: [value.result],
+                  checkedAt: new Date().toISOString(),
+                },
           );
+          await reviewList.update({
+            [symbol]: reviewSnapshot(
+              value.result.reviewPlan,
+              value.result.chart || [],
+              new Date().toISOString(),
+            ),
+          });
           setQuotes((q) => ({ ...q, [symbol]: value.quote }));
           // Only this selected share is now current. Other saved rows cannot authorize an entry.
           setSaved(false);
@@ -351,6 +382,14 @@ export default function SwingPage() {
           );
           ac.signal.throwIfAborted();
           setScan(value);
+          await reviewList.update(
+            Object.fromEntries(
+              value.results.map((r) => [
+                r.symbol,
+                reviewSnapshot(r.reviewPlan, r.chart || [], value.checkedAt),
+              ]),
+            ),
+          );
           setSaved(false);
           try {
             localStorage.setItem(REPORT, JSON.stringify(value));
@@ -402,8 +441,18 @@ export default function SwingPage() {
       () =>
         document
           .getElementById("swing-review")
-          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+          ?.scrollIntoView?.({ behavior: "smooth", block: "start" }),
       50,
+    );
+  }
+  function saveReview(symbol: string) {
+    const r = scan?.results.find((x) => x.symbol === symbol);
+    void reviewList.save(
+      symbol,
+      scan?.universe.members.find((m) => m.symbol === symbol)?.name || symbol,
+      r && scan
+        ? reviewSnapshot(r.reviewPlan, r.chart || [], scan.checkedAt)
+        : undefined,
     );
   }
   return (
@@ -477,6 +526,19 @@ export default function SwingPage() {
           keeps its own rules; it does not hide the plans shown here.
         </p>
       </section>
+      <MyReviewList
+        mode="SWING"
+        items={reviewList.items}
+        busy={busy}
+        error={reviewList.error}
+        message={reviewList.message}
+        open={choose}
+        recheck={(symbol) => {
+          choose(symbol);
+          void run(symbol);
+        }}
+        remove={(symbol) => void reviewList.remove(symbol)}
+      />
       <section id="swing-results" className="scanner-card scroll-mt-28">
         <div className="flex flex-wrap justify-between gap-2">
           <h2 className="text-xl font-semibold">2. Candidates</h2>
@@ -607,13 +669,26 @@ export default function SwingPage() {
                   >
                     View plan {r.symbol}
                   </button>
+                  <button
+                    className="ml-2 mt-3 min-h-11 rounded-lg border border-slate-600 px-3 text-sm disabled:opacity-50"
+                    disabled={
+                      !reviewList.ready ||
+                      busy ||
+                      reviewList.items.some((i) => i.symbol === r.symbol)
+                    }
+                    onClick={() => saveReview(r.symbol)}
+                  >
+                    {reviewList.items.some((i) => i.symbol === r.symbol)
+                      ? `Saved ${r.symbol}`
+                      : `Save ${r.symbol}`}
+                  </button>
                 </article>
               ))}
             </div>
           </>
         )}
       </section>
-      {result && (
+      {selected && (
         <section id="swing-review" className="scanner-card scroll-mt-28">
           <h2 className="text-xl font-semibold">3. Review {selected}</h2>
           <p className="mt-2 text-sm text-slate-300">
@@ -637,16 +712,21 @@ export default function SwingPage() {
               IST. Quote expires after 30 seconds.
             </p>
           )}
-          {validManualPlan(result.reviewPlan) ? (
+          {validManualPlan(result?.reviewPlan) ? (
             <ManualTradePlan
-              key={`${selected}:${result.reviewPlan.asOf}:${result.reviewPlan.entry}:${result.reviewPlan.stop}:${result.reviewPlan.target}`}
-              plan={result.reviewPlan}
+              key={`${selected}:${result!.reviewPlan!.asOf}:${result!.reviewPlan!.entry}:${result!.reviewPlan!.stop}:${result!.reviewPlan!.target}`}
+              plan={result!.reviewPlan!}
               referenceOnly={
-                saved ||
-                busy ||
-                !clock ||
-                result.reviewPlan.asOf.slice(0, 10) !== istDateKey(now)
+                saved || busy || !clock || !currentResult || !quotes[selected]
               }
+              candles={result!.chart}
+              evidence={
+                currentResult && scan
+                  ? swingEvidence(currentResult, scan.checkedAt)
+                  : undefined
+              }
+              quote={quotes[selected]}
+              now={now}
             />
           ) : (
             <p className="mt-4 text-sm text-amber-200">
@@ -671,7 +751,7 @@ export default function SwingPage() {
             {review?.plan ? (
               <Plan plan={review.plan} />
             ) : (
-              result.plan && (
+              result?.plan && (
                 <>
                   <p className="mt-4 text-xs text-amber-200">
                     Planning example at the trigger; not a current entry.

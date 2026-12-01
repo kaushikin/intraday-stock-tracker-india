@@ -38,6 +38,7 @@ export interface PriceData {
   bid?: number;
   ask?: number;
   askQuantity?: number;
+  bidQuantity?: number;
   tickSize?: number;
   instrumentAsOf?: string;
 }
@@ -342,6 +343,7 @@ export function AppProvider({
             bid: Number(quote.bid || 0),
             ask: Number(quote.ask || 0),
             askQuantity: Number(quote.askQuantity || 0),
+            bidQuantity: Number(quote.bidQuantity || 0),
           };
         });
 

@@ -101,6 +101,7 @@ test('quote adapter uses current tokens and preserves exchange time separately f
   assert.equal(data.quotes[0].exchangeTime, '2026-11-20T04:15:05.000Z');
   assert.equal(data.quotes[0].tickSize, 0.01);
   assert.equal(data.quotes[0].askQuantity, 200);
+  assert.equal(data.quotes[0].bidQuantity, 100);
   assert.ok(Number.isFinite(Date.parse(data.quotes[0].lastUpdated)));
 });
 

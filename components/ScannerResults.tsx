@@ -23,6 +23,10 @@ type Props = {
   completedAt?: string;
   renderDetails?: (symbol: string) => ReactNode;
   openPlan?: (symbol: string) => void;
+  saveReview?: (symbol: string) => void;
+  savedSymbols?: string[];
+  planLabel?: (symbol: string) => string;
+  planReason?: (symbol: string) => string;
 };
 export default function ScannerResults({
   rows,
@@ -31,9 +35,20 @@ export default function ScannerResults({
   completedAt,
   renderDetails,
   openPlan,
+  saveReview,
+  savedSymbols = [],
+  planLabel,
+  planReason,
 }: Props) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ScanReportRow["status"] | "ALL">("ALL");
+  const [direction, setDirection] = useState("ALL");
+  const kind = (symbol: string) =>
+    planLabel?.(symbol).startsWith("BUY")
+      ? "BUY"
+      : planLabel?.(symbol).startsWith("SELL")
+        ? "SELL"
+        : "WAIT";
   const counts = useMemo(
     () =>
       rows.reduce(
@@ -51,6 +66,9 @@ export default function ScannerResults({
         .filter(
           (row) =>
             (filter === "ALL" || row.status === filter) &&
+            (!planLabel ||
+              direction === "ALL" ||
+              kind(row.symbol) === direction) &&
             `${row.symbol} ${row.name}`
               .toLowerCase()
               .includes(query.trim().toLowerCase()),
@@ -60,7 +78,7 @@ export default function ScannerResults({
             order[a.status] - order[b.status] ||
             a.symbol.localeCompare(b.symbol),
         ),
-    [rows, query, filter],
+    [rows, query, filter, direction, planLabel],
   );
   return (
     <section
@@ -80,9 +98,11 @@ export default function ScannerResults({
             {completedAt && ` · fetched ${displayTime(completedAt)}`}
           </p>
         </div>
-        <span className="rounded-lg border border-slate-700 px-3 py-2 text-sm">
-          {saved ? "Matched at that scan" : "Shortlist"} · {counts.SHORTLIST}
-        </span>
+        {!planLabel && (
+          <span className="rounded-lg border border-slate-700 px-3 py-2 text-sm">
+            {saved ? "Matched at that scan" : "Shortlist"} · {counts.SHORTLIST}
+          </span>
+        )}
       </div>
       {saved && (
         <p
@@ -108,7 +128,7 @@ export default function ScannerResults({
         </p>
       ) : (
         <>
-          {!counts.SHORTLIST && !saved && !busy && (
+          {!planLabel && !counts.SHORTLIST && !saved && !busy && (
             <p className="mt-3 text-sm text-slate-300" role="status">
               {counts.CLOSED === rows.length
                 ? "Outside the entry window. This is a feed check only."
@@ -117,27 +137,66 @@ export default function ScannerResults({
                   : "No share currently fits every rule. Every scanned share and its reason is shown below."}
             </p>
           )}
-          <div
-            className="mt-4 flex flex-wrap gap-2"
-            role="group"
-            aria-label={saved ? "Filter saved results" : "Filter scan results"}
-          >
-            {(
-              ["ALL", "SHORTLIST", "WATCH", "UNAVAILABLE", "CLOSED"] as const
-            ).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={filter === value}
-                className={`rounded-lg border px-3 py-2 text-xs font-medium ${filter === value ? "border-teal-400 bg-teal-950 text-teal-100" : "border-slate-700 text-slate-300"}`}
-                onClick={() => setFilter(value)}
-              >
-                {value === "ALL"
-                  ? `All (${rows.length})`
-                  : `${names[value]} (${counts[value]})`}
-              </button>
-            ))}
-          </div>
+          {planLabel && (
+            <div
+              className="mt-4 flex flex-wrap gap-2"
+              role="group"
+              aria-label="Filter trade direction"
+            >
+              {[
+                ["ALL", "All plans"],
+                ["BUY", "Buy patterns"],
+                ["SELL", "Short patterns"],
+                ["WAIT", "Wait / data"],
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  className={`rounded-lg border px-3 py-2 text-xs ${direction === key ? "border-teal-400 bg-teal-950" : "border-slate-700"}`}
+                  aria-pressed={direction === key}
+                  onClick={() => {
+                    setDirection(key);
+                    setFilter("ALL");
+                  }}
+                >
+                  {label} (
+                  {key === "ALL"
+                    ? rows.length
+                    : rows.filter((r) => kind(r.symbol) === key).length}
+                  )
+                </button>
+              ))}
+            </div>
+          )}
+          <details open={!planLabel} className="mt-3">
+            <summary className="cursor-pointer text-xs text-slate-400">
+              Existing buy-journal filters ·{" "}
+              {saved ? "Matched at that scan" : "Shortlist"} ·{" "}
+              {counts.SHORTLIST}
+            </summary>
+            <div
+              className="mt-4 flex flex-wrap gap-2"
+              role="group"
+              aria-label={
+                saved ? "Filter saved results" : "Filter scan results"
+              }
+            >
+              {(
+                ["ALL", "SHORTLIST", "WATCH", "UNAVAILABLE", "CLOSED"] as const
+              ).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={filter === value}
+                  className={`rounded-lg border px-3 py-2 text-xs font-medium ${filter === value ? "border-teal-400 bg-teal-950 text-teal-100" : "border-slate-700 text-slate-300"}`}
+                  onClick={() => setFilter(value)}
+                >
+                  {value === "ALL"
+                    ? `All (${rows.length})`
+                    : `${names[value]} (${counts[value]})`}
+                </button>
+              ))}
+            </div>
+          </details>
           <label className="mt-4 block text-xs text-slate-300">
             Find a share
             <input
@@ -159,6 +218,7 @@ export default function ScannerResults({
                 type="button"
                 onClick={() => {
                   setFilter("ALL");
+                  setDirection("ALL");
                   setQuery("");
                 }}
                 className="ml-2 text-teal-300 underline"
@@ -179,8 +239,9 @@ export default function ScannerResults({
                   <span
                     className={`rounded-md border px-2 py-1 text-[11px] ${colors[row.status]}`}
                   >
-                    {saved ? "At scan: " : ""}
-                    {names[row.status]}
+                    {planLabel
+                      ? planLabel(row.symbol)
+                      : `${saved ? "At scan: " : ""}${names[row.status]}`}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-400">{row.name}</p>
@@ -193,7 +254,7 @@ export default function ScannerResults({
                   Exchange {displayTime(row.exchangeTime)}
                 </p>
                 <p className="mt-3 break-words text-sm leading-relaxed text-slate-300">
-                  {row.reason ||
+                  {(planReason ? planReason(row.symbol) : row.reason) ||
                     "Fits estimated budget. Verify data and charges before reviewing a paper entry."}
                 </p>
                 {openPlan && (
@@ -210,8 +271,24 @@ export default function ScannerResults({
                     <summary className="cursor-pointer text-sm text-teal-200">
                       Details &amp; recheck {row.symbol}
                     </summary>
+                    {planLabel && (
+                      <p className="mt-2 text-xs text-slate-400">
+                        Existing buy journal: {names[row.status]}. {row.reason}
+                      </p>
+                    )}
                     {renderDetails(row.symbol)}
                   </details>
+                )}
+                {saveReview && (
+                  <button
+                    className="mt-3 min-h-11 rounded-lg border border-slate-600 px-3 text-sm disabled:opacity-50"
+                    disabled={busy || savedSymbols.includes(row.symbol)}
+                    onClick={() => saveReview(row.symbol)}
+                  >
+                    {savedSymbols.includes(row.symbol)
+                      ? `Saved ${row.symbol}`
+                      : `Save ${row.symbol}`}
+                  </button>
                 )}
               </article>
             ))}

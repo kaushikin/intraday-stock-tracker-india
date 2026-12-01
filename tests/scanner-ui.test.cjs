@@ -121,7 +121,7 @@ test("scanner explains costs, scans all official members and leaves the saved st
   assert.equal(localStorage.getItem("watchlist"), before.watch);
   assert.ok(
     ![...el.querySelectorAll("button")].some((b) =>
-      /Record.*entry|Buy|Add to watchlist/.test(b.textContent),
+      /Record.*entry|^Buy$|^Sell$|Add to watchlist/.test(b.textContent),
     ),
   );
   await change(el, "Extra round-trip charges (₹)", "5");
@@ -179,7 +179,7 @@ test("scanner cancels a hidden-tab run and blocks duplicate starts", async (t) =
   });
   assert.match(el.textContent, /cancelled or paused/);
   assert.equal(calls, 1);
-  assert.match(el.textContent, /Shortlist · 0/);
+  assert.equal(el.querySelectorAll("#scanner-results article").length, 0);
 });
 test("scanner explains a cross-tab wait and cancellation preserves both journals without a feed request", async (t) => {
   const descriptor = Object.getOwnPropertyDescriptor(navigator, "locks");
@@ -228,10 +228,7 @@ test("off-hours feed checks never produce a tradable shortlist", async (t) => {
     checkedAt: new Date().toISOString(),
   });
   await act(async () => button(el, "Check Nifty 50 feeds").click());
-  assert.match(
-    el.textContent,
-    /Outside the entry window. This is a feed check only/,
-  );
+  assert.match(el.textContent, /Outside the 09:45–11:15 IST entry window/);
   assert.match(el.textContent, /Shortlist · 0/);
   assert.equal(button(el, "Recheck SBIN").disabled, false);
 });
@@ -368,5 +365,98 @@ test("intraday manual plan is separate from automated quantity and accepts user 
   assert.ok(planner);
   assert.match(planner.textContent, /₹722.00/);
   assert.match(planner.textContent, /calculated 3R/);
+  assert.equal(localStorage.getItem("scanner_paper_journal_v1"), null);
+});
+
+test("intraday review list saves five, survives reload, rechecks one share and removes without journal writes", async (t) => {
+  localStorage.setItem(
+    "paper_trading_book_v1",
+    JSON.stringify({
+      version: 1,
+      positions: [],
+      observations: [],
+      research: { symbols: ["RELIANCE", "TCS", "HDFCBANK"] },
+    }),
+  );
+  const before = localStorage.getItem("paper_trading_book_v1"),
+    { reviewKey, parseReviewList } = require("../lib/reviewList.ts");
+  const el = await mount(t);
+  await act(async () => button(el, "Scan Nifty 50").click());
+  for (const symbol of ["SBIN", "TCS", "INFY", "ITC", "RELIANCE"])
+    await act(async () => button(el, `Save ${symbol}`).click());
+  assert.equal(
+    parseReviewList(localStorage.getItem(reviewKey("INTRADAY")), "INTRADAY")
+      .items.length,
+    5,
+  );
+  await act(async () => button(el, "Save LT").click());
+  assert.match(el.textContent, /Five shares are saved/);
+  const restored = await mount(t);
+  assert.match(
+    restored.querySelector("#my-review-list").textContent,
+    /5 \/ 5 saved/,
+  );
+  await act(async () => button(restored, "Open SBIN").click());
+  const cached = restored.querySelector('[aria-label="Manual plan for SBIN"]');
+  assert.ok(cached);
+  assert.match(cached.textContent, /Saved reference/);
+  assert.ok(cached.querySelector("svg"));
+  let requested;
+  feeds.fetchScannerData = async (symbols) => {
+    requested = symbols;
+    return sample();
+  };
+  await act(async () => button(restored, "Recheck SBIN").click());
+  assert.deepEqual(requested, ["SBIN"]);
+  assert.ok(restored.querySelector('[aria-label="Manual plan for SBIN"] svg'));
+  await act(async () => button(restored, "Remove SBIN").click());
+  assert.equal(
+    parseReviewList(localStorage.getItem(reviewKey("INTRADAY")), "INTRADAY")
+      .items.length,
+    4,
+  );
+  assert.equal(localStorage.getItem("paper_trading_book_v1"), before);
+  assert.equal(localStorage.getItem(reviewKey("SWING")), null);
+});
+
+test("intraday short plan and direction filter work independently of the existing buy journal", async (t) => {
+  const el = await mount(t),
+    mirror = (bars) =>
+      bars.map((b) => ({
+        ...b,
+        open: 400 - b.open,
+        high: 400 - b.low,
+        low: 400 - b.high,
+        close: 400 - b.close,
+      }));
+  feeds.fetchScannerData = async () => ({
+    ...sample(),
+    quotes: {
+      SBIN: {
+        ...f.quote,
+        price: 197.79,
+        bid: 197.79,
+        ask: 197.8,
+        bidQuantity: 1000,
+      },
+    },
+    candles: { SBIN: mirror(f.setupBars()), NIFTY: mirror(f.setupBars()) },
+  });
+  await act(async () => button(el, "Scan Nifty 50").click());
+  assert.match(
+    el.querySelector('article[aria-label="SBIN scan result"]').textContent,
+    /SELL \/ SHORT pattern/,
+  );
+  await act(async () => button(el, "Short patterns (1)").click());
+  assert.equal(el.querySelectorAll("#scanner-results article").length, 1);
+  await act(async () => button(el, "View plan SBIN").click());
+  await change(el, "Your quantity (shares)", "100");
+  const panel = el.querySelector('[aria-label="Manual plan for SBIN"]');
+  assert.match(panel.textContent, /SELL \/ SHORT SETUP/);
+  assert.match(panel.textContent, /Buy-back exits/);
+  assert.match(
+    panel.querySelector("svg title").textContent,
+    /entry ₹197.79, stop ₹205.01, target ₹176.13/,
+  );
   assert.equal(localStorage.getItem("scanner_paper_journal_v1"), null);
 });

@@ -246,3 +246,65 @@ test("manual swing quantities stay visible above the old risk budget and do not 
   assert.equal(localStorage.getItem(p.PAPER_BOOK_KEY), study);
   assert.equal(localStorage.getItem(scanner.SCANNER_BOOK_KEY), old);
 });
+
+test("saved swing share can recheck without a full scan and remains separate from intraday and journals", async (t) => {
+  const { el, study, old } = await mount(t),
+    r = require("../lib/reviewList.ts");
+  const cached = fixture().results[0].reviewPlan,
+    candles = [
+      {
+        time: cached.asOf,
+        open: 199,
+        high: 201,
+        low: 198,
+        close: 200,
+        volume: 100,
+      },
+    ];
+  localStorage.setItem(
+    r.reviewKey("SWING"),
+    JSON.stringify(
+      r.addReviewItem(r.emptyReviewList("SWING"), {
+        symbol: "SBIN",
+        name: "State Bank of India",
+        savedAt: f.now.toISOString(),
+        snapshot: r.reviewSnapshot(cached, candles, f.now.toISOString()),
+      }),
+    ),
+  );
+  await act(async () => window.dispatchEvent(new Event("reviewListUpdated")));
+  await click(el, "Open SBIN");
+  assert.match(el.textContent, /Saved reference/);
+  assert.ok(el.querySelector('[aria-label="SBIN daily chart"]'));
+  let calls = 0;
+  feed.recheckSwing = async (symbol) => {
+    calls++;
+    assert.equal(symbol, "SBIN");
+    return {
+      universe: fixture().universe,
+      result: { ...fixture().results[0], chart: candles },
+      quote: f.quote,
+    };
+  };
+  await click(el, "Recheck SBIN");
+  assert.equal(calls, 1);
+  assert.match(el.textContent, /daily data and quote refreshed/);
+  assert.ok(el.querySelector('[aria-label="Manual plan for SBIN"] svg'));
+  const key = r.reviewKey("SWING"),
+    saved = localStorage.getItem(key);
+  feed.recheckSwing = async () => {
+    throw Error("Data unavailable");
+  };
+  await click(el, "Recheck SBIN");
+  assert.equal(localStorage.getItem(key), saved);
+  assert.match(el.textContent, /Data unavailable/);
+  await click(el, "Remove SBIN");
+  assert.equal(
+    r.parseReviewList(localStorage.getItem(key), "SWING").items.length,
+    0,
+  );
+  assert.equal(localStorage.getItem(r.reviewKey("INTRADAY")), null);
+  assert.equal(localStorage.getItem(p.PAPER_BOOK_KEY), study);
+  assert.equal(localStorage.getItem(scanner.SCANNER_BOOK_KEY), old);
+  assert.equal(localStorage.getItem(j.SWING_BOOK_KEY), null);
+});

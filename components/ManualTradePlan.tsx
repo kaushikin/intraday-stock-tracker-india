@@ -1,5 +1,8 @@
 "use client";
 import { useState } from "react";
+import type { CandleData, PriceData } from "@/contexts/AppContext";
+import TradePlanChart from "./TradePlanChart";
+import { assessPlan, type PlanEvidence } from "@/lib/planAssessment";
 import {
   evaluateManualPlan,
   type ManualTradePlan as Plan,
@@ -11,9 +14,17 @@ const input =
 export default function ManualTradePlan({
   plan,
   referenceOnly = false,
+  candles = [],
+  evidence,
+  quote,
+  now = new Date(),
 }: {
   plan: Plan;
   referenceOnly?: boolean;
+  candles?: CandleData[];
+  evidence?: PlanEvidence;
+  quote?: PriceData;
+  now?: Date;
 }) {
   const [values, setValues] = useState({
     entry: plan.entry.toFixed(2),
@@ -36,6 +47,7 @@ export default function ManualTradePlan({
       Number(values.quantity),
       Number(values.brokerage),
       Number(values.reserve),
+      plan.side || "BUY",
     );
   } catch (e) {
     error = e instanceof Error ? e.message : "Check the plan values.";
@@ -47,12 +59,43 @@ export default function ManualTradePlan({
           plan[key as "entry" | "stop" | "target"],
       ) > 0.000001,
   );
+  const decision = assessPlan(
+    plan,
+    evidence,
+    quote,
+    now,
+    Number(values.quantity),
+    result?.netReward,
+    referenceOnly,
+    modified,
+  );
+  const short = plan.side === "SELL";
   return (
     <section
       aria-label={`Manual plan for ${plan.symbol}`}
       className="mt-4 rounded-xl border border-teal-800 bg-teal-950/20 p-4"
     >
       <h3 className="text-lg font-semibold">Your trade plan · {plan.symbol}</h3>
+      <div
+        className={`mt-3 rounded-xl border p-3 ${decision.pass ? "border-teal-700 bg-teal-950/40" : "border-amber-900 bg-amber-950/20"}`}
+      >
+        <p className="font-semibold" role="status">
+          {decision.action}
+        </p>
+        <p className="mt-1 text-sm text-slate-300">
+          {short
+            ? "Direction: Sell/short first → buy back to exit."
+            : "Direction: Buy first → sell to exit."}
+        </p>
+        <p className="mt-2 text-xs text-slate-300">{decision.headline}</p>
+        {short && (
+          <p className="mt-2 text-xs text-amber-200">
+            New short strategy · paper research only. Close the short the same
+            day; confirm the broker permits it. No short journal entry or order
+            is created here.
+          </p>
+        )}
+      </div>
       <p className="mt-2 text-sm text-slate-300">
         Choose your quantity and review the amounts. No fixed loss budget hides
         this plan.
@@ -62,11 +105,52 @@ export default function ManualTradePlan({
         {new Date(plan.asOf).toLocaleString("en-IN", {
           timeZone: "Asia/Kolkata",
         })}{" "}
-        IST. {referenceOnly ? "Saved or unavailable for live use. " : ""}Recheck
+        IST. {referenceOnly ? "Saved reference; recheck required. " : ""}Recheck
         the current price and chart before use; these levels are not an entry
         approval.
       </p>
       <p className="mt-2 text-xs text-slate-400">{plan.basis}</p>
+      <details className="mt-3 rounded-xl border border-slate-700 p-3">
+        <summary className="cursor-pointer text-sm text-teal-200">
+          Why Buy, Sell or Wait?
+        </summary>
+        {quote?.exchangeTime && (
+          <p className="mt-2 text-xs text-slate-400">
+            Quote time:{" "}
+            {new Date(quote.exchangeTime).toLocaleString("en-IN", {
+              timeZone: "Asia/Kolkata",
+            })}{" "}
+            IST · Last price ₹{quote.price.toFixed(2)}
+          </p>
+        )}
+        <ul className="mt-3 space-y-2 text-sm">
+          {decision.checks.map((c) => (
+            <li
+              key={c.label}
+              className={c.ok ? "text-teal-200" : "text-amber-200"}
+            >
+              {c.ok ? "✓" : "•"} <strong>{c.label}:</strong> {c.detail}
+            </li>
+          ))}
+        </ul>
+        {evidence?.passed.map((p) => (
+          <p key={p} className="mt-2 text-xs text-slate-400">
+            {p}
+          </p>
+        ))}
+        <p className="mt-3 text-xs text-slate-400">
+          Rule checks explain this setup; they are not an accuracy percentage.
+          Events and corporate actions still need review. Calculator values use
+          your entered prices, not assumed fills.
+        </p>
+      </details>
+      <TradePlanChart
+        plan={plan}
+        candles={candles}
+        entry={Number(values.entry)}
+        stop={Number(values.stop)}
+        target={Number(values.target)}
+      />
       <div className="mt-4 grid grid-cols-2 gap-3">
         {(
           [
@@ -106,6 +190,19 @@ export default function ManualTradePlan({
             : ""}
         </p>
       )}
+      {plan.support !== undefined && (
+        <p className="mt-3 text-sm text-amber-200">
+          Nearby historical support: {money(plan.support)}.
+          {Number(values.target) <= plan.support
+            ? " Your short target reaches or crosses support; price may turn earlier."
+            : ""}
+        </p>
+      )}
+      <p className="mt-3 text-xs text-slate-300">
+        {short
+          ? `Buy-back exits: stop ₹${Number(values.stop).toFixed(2)} above entry, or target ₹${Number(values.target).toFixed(2)} below entry.`
+          : `Sell exits after a buy: stop ₹${Number(values.stop).toFixed(2)}, or target ₹${Number(values.target).toFixed(2)}.`}
+      </p>
       {error && (
         <p role="alert" className="mt-3 text-sm text-amber-200">
           {error}
@@ -119,7 +216,10 @@ export default function ManualTradePlan({
               ["Charges at stop", money(result.atStop.total)],
               ["Total planned loss", money(result.totalLoss)],
               ["Net profit / loss at target", money(result.netReward)],
-              ["Cash with costs reserved", money(result.cash)],
+              [
+                short ? "Notional + cost reserve" : "Cash with costs reserved",
+                money(result.cash),
+              ],
               ["Net reward / risk", `${result.netRR.toFixed(2)}×`],
             ].map(([k, v]) => (
               <div key={k}>
@@ -163,9 +263,12 @@ export default function ManualTradePlan({
               ))}
             </dl>
             <p className="mt-3 text-xs text-slate-400">
-              Assumes one buy and one sell. Swing uses delivery fees; an exit on
-              the purchase day uses a different tariff. Extra costs and
-              execution allowance are added separately above.
+              Assumes one buy and one sell.{" "}
+              {short &&
+                "Short costs put STT on the opening sell and stamp duty on the buy-back; notional value is not your broker’s required margin. "}
+              Swing uses delivery fees; an exit on the purchase day uses a
+              different tariff. Extra costs and execution allowance are added
+              separately above.
             </p>
           </details>
         </>

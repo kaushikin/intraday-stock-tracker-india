@@ -57,6 +57,7 @@ export type SwingResult = {
   day?: string;
   close?: number;
   reviewPlan?: ManualTradePlan;
+  chart?: CandleData[];
 };
 
 export function normalizeDaily(raw: unknown, now = new Date()): DailyBar[] {
@@ -228,6 +229,16 @@ export function screenSwing(
         ...result,
         reasons: ["Current share tick size is unavailable."],
       };
+    result.chart = bars
+      .slice(-60)
+      .map(({ time, open, high, low, close, volume }) => ({
+        time,
+        open,
+        high,
+        low,
+        close,
+        volume,
+      }));
     const validOn = nextSession(bars.at(-1)!.day);
     holdingSessions(validOn);
     const close = bars.map((b) => b.close),

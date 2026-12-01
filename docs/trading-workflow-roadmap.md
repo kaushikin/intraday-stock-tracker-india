@@ -13,15 +13,17 @@ Scan → select a share → see chart levels → choose quantity → review pric
 - The calculator creates neither broker orders nor journal entries. Existing journals retain their original research rules and saved records, under an optional section. No automatic risk-limit increase was applied.
 - Validate with normal, high-loss, negative-net-reward, stale-chart, invalid-number and mobile-layout cases. Confirm no journal writes.
 
-## Step 2 — A small review list (proposed next)
+## Step 2 — A small review list (implemented)
 
-Add a separate local list of at most five shares the user chooses to review, with their plan date and a simple note. No automatic addition to the trading journal. Make removing a share and rechecking it one tap. Keep this list separate from the existing three-share Practice study.
+Each mode now has its own local list of at most five shares. Save beside a result, open its cached plan and candles, recheck that share plus Nifty, or remove it. A reload keeps the list but marks its contents as references until rechecked. Lists are independent of the existing watchlist, three-share Practice study and paper journals. Notes and cross-device sync remain deferred.
 
 Success check: the user can find yesterday's chosen shares without running another full scan. Quotes and plans must still show their age; saved does not mean current.
 
-## Step 3 — Chart explanations (proposed)
+## Step 3 — Chart explanations and direction (implemented)
 
-Show a compact candle chart with entry, stop, target and nearby resistance. Highlight the bars that created the levels. Explain each failed rule in ordinary language. Distinguish a calculated reward multiple from an observed resistance level.
+The compact chart shows completed candles and editable entry, stop and target lines. It highlights the plan candle and its previous two candles; tapping a candle shows its OHLC prices. Nearby resistance/support remains a text warning rather than another chart line. Qualified intraday plans now use the strategy's exact levels; other plans are explicitly references. Expanding “Why Buy, Sell or Wait?” explains quote age, pattern, validity, spread, trigger, chase distance, depth and net reward.
+
+Intraday includes a separately versioned bearish pullback research strategy and Buy/Short/Wait filters. Swing remains buy-only. A rejected Buy is never automatically a Short. Existing BUY-only journals cannot record the new short strategy; the calculator remains a paper-review tool. See [review lists and short plans](review-lists-and-short-plans.md) for scope and limitations.
 
 Success check: the user can explain why a level was chosen without interpreting several indicator panels. Do not add indicators merely to produce more green results.
 

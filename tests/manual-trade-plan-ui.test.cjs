@@ -87,3 +87,47 @@ test("manual plan updates quantity/costs, exposes negative reward and editable l
   assert.equal(localStorage.length, 1);
   assert.equal(el.querySelectorAll("button").length, 0);
 });
+
+test("chart uses supplied candles, updates price levels and stops approving manually edited levels", async (t) => {
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  const root = createRoot(el);
+  t.after(async () => {
+    await act(async () => root.unmount());
+    el.remove();
+  });
+  const candles = [
+    {
+      time: fixture.asOf,
+      open: 199,
+      high: 201,
+      low: 195,
+      close: 200,
+      volume: 100,
+    },
+  ];
+  await act(async () =>
+    root.render(
+      React.createElement(Component, {
+        plan: fixture,
+        candles,
+        referenceOnly: true,
+      }),
+    ),
+  );
+  const svg = el.querySelector("svg");
+  assert.ok(svg);
+  assert.match(
+    svg.querySelector("title").textContent,
+    /entry ₹200.00, stop ₹196.00, target ₹208.00/,
+  );
+  assert.equal(svg.querySelectorAll('[role="button"]').length, 1);
+  assert.ok(!/NaN|Infinity/.test(svg.outerHTML));
+  const target = [...el.querySelectorAll("label")]
+    .find((l) => l.textContent === "Target price (₹)")
+    .querySelector("input");
+  await act(async () => Simulate.change(target, { target: { value: "220" } }));
+  assert.match(svg.querySelector("title").textContent, /target ₹220.00/);
+  assert.match(el.textContent, /strategy has not validated/);
+  assert.equal(el.querySelectorAll("button").length, 0);
+});

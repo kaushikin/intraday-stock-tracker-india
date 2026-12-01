@@ -2,7 +2,11 @@
 import Link from "next/link";
 import ScanModeSwitch from "@/components/ScanModeSwitch";
 import ManualTradePlan from "@/components/ManualTradePlan";
-import { intradayReferencePlan } from "@/lib/manualTradePlan";
+import { intradayPlanDetails } from "@/lib/planAssessment";
+import { quoteProblem } from "@/lib/marketDataQuality";
+import { reviewSnapshot } from "@/lib/reviewList";
+import { useReviewList } from "@/hooks/useReviewList";
+import MyReviewList from "@/components/MyReviewList";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getIndianMarketStatus,
@@ -97,6 +101,8 @@ function reportRows(
   });
 }
 export default function MarketPage() {
+  const reviewList = useReviewList("INTRADAY");
+  const updateReviews = reviewList.update;
   const [values, setValues] = useState(
     Object.fromEntries(
       Object.entries(DEFAULT_SCAN_CONFIG).map(([k, v]) => [k, String(v)]),
@@ -238,6 +244,7 @@ export default function MarketPage() {
           };
           const evaluatedAt = new Date();
           setSnapshot(next);
+          if (symbol) setSelected(symbol);
           setNow(evaluatedAt);
           setInvalidated("");
           const report: ScanReport = {
@@ -246,6 +253,24 @@ export default function MarketPage() {
             rows: reportRows(next, evaluateSnapshot(next, evaluatedAt)),
           };
           setSavedReport(report);
+          await updateReviews(
+            Object.fromEntries(
+              symbols.map((s) => {
+                const detail = intradayPlanDetails(
+                  s,
+                  data.candles[s] || [],
+                  data.candles.NIFTY || [],
+                  data.quotes[s],
+                  new Date(data.completedAt),
+                  [...(data.errors[s] || []), ...(data.errors.NIFTY || [])],
+                );
+                return [
+                  s,
+                  reviewSnapshot(detail.plan, detail.candles, data.completedAt),
+                ];
+              }),
+            ),
+          );
           try {
             localStorage.setItem(SCANNER_REPORT_KEY, JSON.stringify(report));
             setStorageMessage("");
@@ -301,7 +326,7 @@ export default function MarketPage() {
         }
       }
     },
-    [config, snapshot],
+    [config, snapshot, updateReviews],
   );
   useEffect(() => {
     if (!auto) return;
@@ -323,22 +348,66 @@ export default function MarketPage() {
     () => (snapshot ? reportRows(snapshot, results) : savedReport?.rows || []),
     [snapshot, results, savedReport],
   );
-  const referencePlan =
-    snapshot && now && selected
-      ? intradayReferencePlan(
-          selected,
-          snapshot.data.candles[selected] || [],
-          snapshot.data.quotes[selected],
-          now,
-        )
-      : undefined;
+  const planDetails = useMemo(
+    () =>
+      snapshot
+        ? Object.fromEntries(
+            snapshot.universe.members.map((m) => [
+              m.symbol,
+              intradayPlanDetails(
+                m.symbol,
+                snapshot.data.candles[m.symbol] || [],
+                snapshot.data.candles.NIFTY || [],
+                snapshot.data.quotes[m.symbol],
+                new Date(snapshot.data.completedAt),
+                [
+                  ...(snapshot.data.errors[m.symbol] || []),
+                  ...(snapshot.data.errors.NIFTY || []),
+                ],
+              ),
+            ]),
+          )
+        : {},
+    [snapshot],
+  );
+  const selectedDetail = planDetails[selected];
+  const savedItem = reviewList.items.find((i) => i.symbol === selected);
+  const referencePlan = selectedDetail?.plan || savedItem?.snapshot?.plan;
+  const referenceOnly = !selectedDetail?.plan || busy || !!invalidated || !now;
+  function saveReview(symbol: string) {
+    const row = rows.find((r) => r.symbol === symbol),
+      d = planDetails[symbol];
+    void reviewList.save(
+      symbol,
+      row?.name || symbol,
+      d && snapshot
+        ? reviewSnapshot(d.plan, d.candles, snapshot.data.completedAt)
+        : undefined,
+    );
+  }
+  function directionLabel(symbol: string) {
+    const d = planDetails[symbol];
+    if (!d?.plan || !snapshot || !now) return "WAIT · recheck saved data";
+    if (busy || invalidated || quoteProblem(snapshot.data.quotes[symbol], now))
+      return "RECHECK DATA";
+    const current =
+      d.evidence.qualified &&
+      !!d.evidence.expiresAt &&
+      now.getTime() < Date.parse(d.evidence.expiresAt) &&
+      isFreshSignalWindowOpenIST(now);
+    return current
+      ? d.plan.side === "SELL"
+        ? "SELL / SHORT pattern"
+        : "BUY pattern"
+      : `WAIT · ${d.plan.side === "SELL" ? "short" : "buy"} reference`;
+  }
   function openManualPlan(symbol: string) {
     setSelected(symbol);
     setTimeout(
       () =>
         document
           .getElementById("manual-trade-plan")
-          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+          ?.scrollIntoView?.({ behavior: "smooth", block: "start" }),
       50,
     );
   }
@@ -584,12 +653,34 @@ export default function MarketPage() {
           </div>
         </details>
       </section>
+      <MyReviewList
+        mode="INTRADAY"
+        items={reviewList.items}
+        busy={busy}
+        error={reviewList.error}
+        message={reviewList.message}
+        open={openManualPlan}
+        recheck={(symbol) => {
+          openManualPlan(symbol);
+          void run(symbol);
+        }}
+        remove={(symbol) => void reviewList.remove(symbol)}
+      />
       <ScannerResults
         rows={rows}
         saved={!snapshot && Boolean(savedReport)}
         busy={busy}
         completedAt={snapshot?.data.completedAt || savedReport?.completedAt}
-        openPlan={snapshot ? openManualPlan : undefined}
+        openPlan={openManualPlan}
+        saveReview={reviewList.ready ? saveReview : undefined}
+        savedSymbols={reviewList.items.map((i) => i.symbol)}
+        planLabel={directionLabel}
+        planReason={(symbol) =>
+          planDetails[symbol]?.evidence.qualified
+            ? "Pattern found. Review the trigger, spread, depth and your after-cost result."
+            : planDetails[symbol]?.evidence.reasons[0] ||
+              "Recheck this saved share to evaluate both directions."
+        }
         renderDetails={
           snapshot
             ? (symbol) => {
@@ -599,19 +690,22 @@ export default function MarketPage() {
             : undefined
         }
       />
-      {selected && snapshot && (
+      {selected && (
         <section id="manual-trade-plan" className="scanner-card scroll-mt-28">
           <h2 className="text-xl font-semibold">Review {selected}</h2>
           {referencePlan ? (
             <ManualTradePlan
-              key={`${selected}:${referencePlan.asOf}:${referencePlan.entry}`}
+              key={`${selected}:${referencePlan.side}:${referencePlan.asOf}:${referencePlan.entry}:${referencePlan.stop}:${referencePlan.target}`}
               plan={referencePlan}
-              referenceOnly={
-                busy ||
-                !!invalidated ||
-                !now ||
-                istDateKey(new Date(referencePlan.asOf)) !== istDateKey(now)
+              referenceOnly={referenceOnly}
+              candles={
+                selectedDetail?.plan
+                  ? selectedDetail.candles.slice(-60)
+                  : savedItem?.snapshot?.candles
               }
+              evidence={selectedDetail?.evidence}
+              quote={snapshot?.data.quotes[selected]}
+              now={now || new Date(0)}
             />
           ) : (
             <p className="mt-3 text-sm text-amber-200">
@@ -619,13 +713,19 @@ export default function MarketPage() {
               tick size. Recheck the share to load usable chart data.
             </p>
           )}
-          {results
-            .find((r) => r.symbol === selected)
-            ?.reasons.map((reason) => (
-              <p className="mt-3 text-sm text-amber-200" key={reason}>
-                {reason}
-              </p>
-            ))}
+          <button
+            className="mt-3 min-h-11 rounded-lg border border-slate-600 px-3 text-sm disabled:opacity-50"
+            disabled={
+              !reviewList.ready ||
+              busy ||
+              reviewList.items.some((i) => i.symbol === selected)
+            }
+            onClick={() => saveReview(selected)}
+          >
+            {reviewList.items.some((i) => i.symbol === selected)
+              ? `Saved ${selected}`
+              : `Save ${selected}`}
+          </button>
           <button
             className="scanner-primary mt-4"
             disabled={busy}

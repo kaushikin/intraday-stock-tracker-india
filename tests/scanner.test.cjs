@@ -437,4 +437,5 @@ test('scanner quote batches survive the real API token deduplication and resolve
   assert.equal(Object.keys(data.quotes).length, 50);
   assert.deepEqual(data.errors, {});
   assert.equal(data.quotes.ETERNAL.tickSize, 0.01);
+  assert.equal(data.quotes.ETERNAL.bidQuantity, 100);
 });

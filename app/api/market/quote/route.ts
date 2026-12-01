@@ -105,6 +105,7 @@ function buildQuotesFromAngelResponse(
       bid: Number(q.depth?.buy?.[0]?.price || 0),
       ask: Number(q.depth?.sell?.[0]?.price || 0),
       askQuantity: Number(q.depth?.sell?.[0]?.quantity || 0),
+      bidQuantity: Number(q.depth?.buy?.[0]?.quantity || 0),
     };
   });
 }
