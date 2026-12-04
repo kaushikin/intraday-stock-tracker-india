@@ -27,3 +27,42 @@ test('visible live evidence ages into WAIT, errors clear the previous pass, cool
  await act(async()=>Simulate.click(button()));assert.equal(calls,2);
  assert.equal(localStorage.getItem('manual_outcome_journal_v1'),'existing bytes');
 });
+
+test('successful weekend connection stays WAIT with stale warnings; partial, invalid and failed responses never appear connected',async t=>{
+ const original=live.loadCashFeedSample, originalInterval=global.setInterval, originalClear=global.clearInterval;
+ clock=+new RealDate('2026-11-21T10:00:00+05:30');
+ global.Date=class extends RealDate{constructor(...a){super(...(a.length?a:[clock]));}static now(){return clock;}};
+ let calls=0,nextTimer=0;const timers=new Map(),tick=()=>[...timers.values()].forEach(fn=>fn());
+ global.setInterval=fn=>{timers.set(++nextTimer,fn);return nextTimer;};global.clearInterval=id=>timers.delete(id);
+ live.loadCashFeedSample=async()=>{calls++;return sample();};
+ const saved=JSON.stringify({...localStorage});
+ const el=document.createElement('div');document.body.append(el);const root=createRoot(el);
+ t.after(async()=>{await act(async()=>root.unmount());el.remove();live.loadCashFeedSample=original;global.Date=RealDate;global.setInterval=originalInterval;global.clearInterval=originalClear;document.hidden=false;});
+ const status=()=>el.querySelector('[role="status"]');
+ const check=async()=>{await act(async()=>{clock+=6000;tick();});await act(async()=>Simulate.click(el.querySelector('button')));};
+ await act(async()=>root.render(React.createElement(Component)));
+ assert.equal(calls,0);assert.equal(status().textContent,'NOT CHECKED');
+ await check();
+ assert.equal(status().textContent,'Angel connected · Market closed · WAIT');
+ assert.match(status().className,/text-amber/);
+ assert.match(el.textContent,/Exchange quote is stale/);
+ assert.match(el.textContent,/Candle data belongs to an earlier session/);
+ assert.match(el.textContent,/Market is not in its regular live session/);
+ assert.doesNotMatch(el.textContent,/LIVE SAMPLE PASSED/);
+ const r={mode:'MORNING',symbol:'RELIANCE',id:'unused'};
+ assert.match(live.entryFeedProblem(r,{kind:'cash',sample:sample()},new Date()),/not in its regular live session/);
+ await act(async()=>{clock+=31000;tick();});
+ assert.equal(status().textContent,'Angel connected · Market closed · WAIT');
+ assert.match(el.textContent,/Validation receipt is stale/);assert.equal(calls,1);
+ for(const corrupt of [s=>s.errors.push('Partial history failure'),s=>s.quotes.NIFTY.token='wrong',s=>s.candles.NIFTY=[]]){
+  live.loadCashFeedSample=async()=>{const s=sample();corrupt(s);return s;};await check();
+  assert.equal(status().textContent,'DATA CHECK FAILED · WAIT');
+ }
+ live.loadCashFeedSample=async()=>sample();await check();
+ await act(async()=>{document.hidden=true;document.dispatchEvent(new Event('visibilitychange'));});
+ assert.equal(status().textContent,'PAUSED REFERENCE · WAIT');
+ document.hidden=false;
+ live.loadCashFeedSample=async()=>{throw new live.FeedCheckError('Angel session expired or rejected');};await check();
+ assert.equal(status().textContent,'UNAVAILABLE · WAIT');assert.doesNotMatch(el.textContent,/Angel connected/);
+ assert.equal(JSON.stringify({...localStorage}),saved);
+});
