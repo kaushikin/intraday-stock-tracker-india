@@ -1,5 +1,6 @@
 "use client";
 import ReviewDataStatus from "@/components/ReviewDataStatus";
+import CashActionNotice from "@/components/CashActionNotice";
 import { cashDataProblem } from "@/lib/reviewDataStatus";
 import Link from "@/components/WorkspaceLink";
 import { OutcomeJournalLink } from "@/components/OutcomeJournal";
@@ -774,6 +775,7 @@ export default function IntradayWorkspace({
             ← Back to radar
           </button>
           <h2 className="text-xl font-semibold">Review {selected}</h2>
+          <CashActionNotice symbol={selected} />
           {autoScan.enabled && (
             <p className="mt-2 text-xs text-slate-400">
               Auto scan is paused while you review. Return to radar to resume.

@@ -5,6 +5,7 @@ import { getAngelCandleData } from "./angel";
 import { getISTMinutes, istDateKey, isTradingDayIST } from "./marketHours";
 import { adjacentSession } from "./tradingCalendar";
 import { BAR_MS, brokerCandles, candleProblem, candleRange, validateCandles, researchEndMinutes, type CandleAsset } from "./marketDataQuality";
+import { exchangeTimestamp } from "./strictTime";
 
 export class CandleHistoryError extends Error {
   constructor(message: string, public validBars: CandleData[] = []) { super(message); }
@@ -46,11 +47,21 @@ export function missingCandleRanges(bars: CandleData[], now: Date, asset: Candle
 export async function fetchResearchCandles(
   exchange: "NSE" | "NFO", token: string, signal: AbortSignal,
   now = new Date(), read = getAngelCandleData,
+  notBefore?: string,
 ) {
   const asset: CandleAsset = exchange === "NFO" ? "option" : "cash";
   const params = { exchange, symboltoken: token, interval: "FIVE_MINUTE" as const };
-  const r = await read({ ...params, ...candleRange(now, exchange === "NFO" ? 2 : 7, asset) }, signal);
+  const range = candleRange(now, exchange === "NFO" ? 2 : 7, asset);
+  if (notBefore) {
+    if (exchange !== "NSE" || !/^\d{4}-\d{2}-\d{2}$/.test(notBefore) || notBefore > istDateKey(now)) throw new CandleHistoryError("Invalid post-action history boundary.");
+    if (range.fromdate.slice(0, 10) < notBefore) range.fromdate = `${notBefore} 09:15`;
+  }
+  const r = await read({ ...params, ...range }, signal);
   const validate = (raw: CandleData[]) => {
+    // Reject a provider that ignores the requested basis. Never silently filter,
+    // rescale, or accept pre-action bars from the initial response or a repair.
+    if (notBefore && raw.some(c => { const t = exchangeTimestamp(c?.time); return t && istDateKey(new Date(t)) < notBefore; }))
+      throw new CandleHistoryError("Provider returned pre-action candles outside the requested post-bonus history. Recheck the feed.");
     const q = validateCandles(raw, new Date(), 5, asset);
     if (q.errors.length) throw new CandleHistoryError(q.errors.join(" "), q.bars);
     return q.bars;
@@ -73,15 +84,15 @@ type Pending = { promise: Promise<CandleData[]>; controller: AbortController; us
 export function createResearchCandleReader(read = fetchResearchCandles) {
   const cache = new Map<string, { expires: number; bars: CandleData[] }>();
   const pending = new Map<string, Pending>();
-  return async (exchange: "NSE" | "NFO", token: string, signal: AbortSignal): Promise<CandleData[]> => {
+  return async (exchange: "NSE" | "NFO", token: string, signal: AbortSignal, notBefore?: string): Promise<CandleData[]> => {
     signal.throwIfAborted();
-    const now = new Date(), key = `${exchange}:${token}:${istDateKey(now)}:${Math.floor(+now / BAR_MS)}`;
+    const now = new Date(), key = `${exchange}:${token}:${notBefore || "full"}:${istDateKey(now)}:${Math.floor(+now / BAR_MS)}`;
     const cached = cache.get(key);
     if (cached && cached.expires > +now) return cached.bars;
     let p = pending.get(key);
     if (!p) {
       const controller = new AbortController();
-      p = { controller, users: 0, promise: read(exchange, token, AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)]), now).then(bars => {
+      p = { controller, users: 0, promise: read(exchange, token, AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)]), now, undefined, notBefore).then(bars => {
         if (!controller.signal.aborted && !candleProblem(bars, new Date(), 1, exchange === "NFO" ? "option" : "cash")) {
           if (cache.size >= 50) cache.delete(cache.keys().next().value!);
           cache.set(key, { expires: Date.now() + 30_000, bars });

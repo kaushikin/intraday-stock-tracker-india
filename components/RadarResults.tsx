@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { displayTime } from "./DataStatusPanel";
 import { PlanLevels } from "./TradeDecisionCard";
+import CashActionNotice from "./CashActionNotice";
 export type RadarRow = {
   symbol: string;
   name: string;
@@ -204,6 +205,7 @@ export default function RadarResults({
                 </p>
               </>
             )}
+            <CashActionNotice symbol={row.symbol} swing={swing} />
             {row.price !== undefined && (
               <p className="mt-2 text-xs text-slate-500">
                 Last fetched ₹{row.price.toFixed(2)}

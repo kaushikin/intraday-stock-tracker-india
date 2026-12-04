@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAngelCandleData } from "@/lib/angel";
 import { getCashInstruments } from "@/lib/cashInstruments";
 import { completedSession, moveDay } from "@/lib/swingCalendar";
+import { cashHistoryBasis } from "@/lib/cashHistoryBasis";
 import {
   normalizeDaily,
   dailyProblem,
@@ -38,6 +39,7 @@ export async function POST(req: NextRequest) {
     const candles: Record<string, DailyBar[]> = {},
       errors: { symbol: string; error: string }[] = [],
       ticks: Record<string, number> = {};
+    const historyBasis: Record<string, NonNullable<ReturnType<typeof cashHistoryBasis>>> = {};
     for (const [key, value] of cache)
       if (value.expires <= Date.now()) cache.delete(key);
     for (const symbol of new Set<string>(body.symbols)) {
@@ -51,7 +53,9 @@ export async function POST(req: NextRequest) {
         )
           throw new Error("Unsupported NSE share/index.");
         ticks[symbol] = instrument.tickSize;
-        const key = `${instrument.token}:${day}`;
+        const basis = cashHistoryBasis(instrument, firstDay, now);
+        if (basis) historyBasis[symbol] = basis;
+        const key = `${instrument.token}:${basis?.notBefore || "full"}:${day}`;
         let value = cache.get(key)?.bars;
         if (!value) {
           let job = pending.get(key);
@@ -62,14 +66,15 @@ export async function POST(req: NextRequest) {
                   exchange: "NSE",
                   symboltoken: instrument.token,
                   interval: "ONE_DAY",
-                  fromdate: `${firstDay} 00:00`,
+                  fromdate: basis ? `${basis.notBefore} 00:00` : `${firstDay} 00:00`,
                   todate: `${day} 15:30`,
                 },
                 signal,
               );
-              const bars = normalizeDaily(response.data, now),
-                issue = dailyProblem(bars, now);
-              if (issue) throw new Error(issue);
+              const bars = normalizeDaily(response.data, now);
+              if (basis && bars.some(b => b.day < basis.notBefore)) throw new Error("Provider returned pre-action daily candles outside the requested post-bonus history.");
+              const issue = dailyProblem(bars, now);
+              if (issue) throw new Error(basis ? `${instrument.symbol}: verified ${basis.description} on ${basis.exDate}; post-bonus history only. ${issue}` : issue);
               cache.set(key, { expires: Date.now() + 15 * 60000, bars });
               return bars;
             })();
@@ -96,6 +101,7 @@ export async function POST(req: NextRequest) {
       candles,
       ticks,
       errors,
+      historyBasis,
       checkedAt: new Date().toISOString(),
       adjustments:
         "Provider history: corporate actions must be verified against the broker chart before entry.",

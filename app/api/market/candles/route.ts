@@ -6,6 +6,7 @@ import {
   candleRange,
 } from "@/lib/marketDataQuality";
 import { AngelRequestError } from "@/lib/angelTransport";
+import { cashHistoryBasis } from "@/lib/cashHistoryBasis";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -75,6 +76,7 @@ export async function POST(req: NextRequest) {
 
     const result: Record<string, Candle[]> = {};
     const errors: any[] = [];
+    const historyBasis: Record<string, NonNullable<ReturnType<typeof cashHistoryBasis>>> = {};
 
     if (!global.angelCandleCache) {
       global.angelCandleCache = {};
@@ -95,7 +97,9 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      const cacheKey = `${symbol}:${instrument.token}:${interval}:${fromdate}:${Math.floor(Date.now() / 300000)}`;
+      const basis = cashHistoryBasis(instrument, fromdate);
+      if (basis) historyBasis[symbol] = basis;
+      const cacheKey = `${symbol}:${instrument.token}:${interval}:${basis?.fromdate || fromdate}:${Math.floor(Date.now() / 300000)}`;
       const cached = global.angelCandleCache[cacheKey];
 
       if (cached && cached.expiresAt > Date.now()) {
@@ -108,7 +112,7 @@ export async function POST(req: NextRequest) {
         let pending = pendingCandles.get(cacheKey);
         if (!pending) {
           pending = (async () => {
-            const candles = await readResearchCandles("NSE", instrument.token, deadline);
+            const candles = await readResearchCandles("NSE", instrument.token, deadline, basis?.notBefore);
             if (!candles.length)
               throw new Error("Angel returned no usable completed candles.");
             // Never cache beyond the next candle close or serve expired data after a failure.
@@ -156,6 +160,7 @@ export async function POST(req: NextRequest) {
       todate,
       candles: result,
       errors,
+      historyBasis,
     });
   } catch (error: any) {
     return NextResponse.json(
