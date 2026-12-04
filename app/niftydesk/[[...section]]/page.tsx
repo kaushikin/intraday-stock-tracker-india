@@ -16,13 +16,13 @@ export default function NiftydeskPage({params}:{params:{section?:string[]}}){
   case 'journal':return <OutcomeJournal/>;
   case 'health':return <NiftydeskHealth/>;
   case 'guide':return <section className="scanner-card"><h2 className="text-xl font-semibold">Your daily playbook</h2><ol className="nd-playbook">{[
-   ['Check the data','Read market state and data status. Recheck stale or missing data. If paused, wait for the cooldown before rechecking. Unknown calendar dates block entries.'],
+   ['Check your account and live feed','Start with the ₹10,000 paper account dashboard. Trade risk is at most ₹100, daily loss ₹200, monthly loss ₹1,000 and combined open risk ₹100. Open Data health → Validate live feed now. Inspect actual exchange ages, candle continuity and identity. A closed market or stale feed means WAIT.'],
    ['Choose your mode','Morning: 09:45–11:15 IST. Afternoon paper: 13:00–14:45. CE/PE: 09:45–14:45. Swing uses completed daily candles. These are research windows, not profit guarantees.'],
    ['Review a shortlist','Scan Nifty 50 or check CE/PE. Select a few candidates and read why they are Buy, Short or Wait.'],
-   ['Plan the full cost','Choose quantity and review entry, stop, target and after-cost loss. For options, check exact expiry, strike, CE/PE, whole lots, spread and the NSE comparison in Master source & version. Direction alone cannot guarantee premium profit.'],
+   ['Size within the account','Choose your stop and target, verify fee inputs and execution reserve, then Use risk-sized quantity. It fits whole shares within available cash and after-cost risk, without leverage. CE/PE stays paper only and sizes whole lots. If one lot cannot fit, WAIT; do not alter the stop merely to pass. Check exact expiry, strike, type, lot, tick and NSE evidence.'],
    ['Recheck and save explicitly','Refresh plan data or this contract. Resolve WAIT reasons before Save paper plan. A saved plan is not an entry.'],
-   ['Record observations','In the journal, record observed entry and full exit with total charges. Corrections preserve history. Do not invent fills from candle touches. Partial exits are not modelled.'],
-   ['Review and back up','Review outcomes by mode, including losses and skipped plans. Export a backup. Hidden-app scans do not manage or close paper positions.'],
+   ['Record observations','In the journal, saving an entry checks current feed quality and available risk again. An old saved plan is not a fresh signal. Record your observed full exit and total charges; the app does not invent fills. Loss limits block new entries, while exits and corrections remain available.'],
+   ['Review and back up','Review strategy win rate, average winner/loser, net expectancy and closed-result drawdown. Aim to observe 30–50 paper trades without a daily profit quota. Export a backup. Journals remain local to this browser and do not sync automatically between phone and desktop. Hidden-app scans do not manage or close positions.'],
   ].map(([title,text])=><li key={title}><strong>{title}</strong><p>{text}</p></li>)}</ol></section>;
   default:notFound();
  }

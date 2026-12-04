@@ -88,8 +88,10 @@ test("visible ages and save eligibility change locally, hide/resume and reconnec
     .find((l) => l.textContent.includes("Your quantity"))
     .querySelector("input");
   await act(async () =>
-    Simulate.change(quantity, { target: { value: "100" } }),
+    Simulate.change(quantity, { target: { value: "10" } }),
   );
+  const brokerage = [...el.querySelectorAll("label")].find(l => l.textContent.includes("Round-trip brokerage")).querySelector("input");
+  await act(async () => Simulate.change(brokerage, { target: { value: "0" } }));
   const save = () =>
     [...el.querySelectorAll("button")].find(
       (b) => b.textContent === "Save paper plan",

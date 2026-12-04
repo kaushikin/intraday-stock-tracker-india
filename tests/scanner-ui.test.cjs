@@ -112,7 +112,7 @@ test("one scan separates a real Buy pattern from data issues; details open witho
       version: 1,
       positions: [],
       observations: [],
-      research: { symbols: ["RELIANCE", "TCS", "HDFCBANK"] },
+
     }),
   );
   localStorage.setItem("watchlist", '["SBIN"]');
@@ -137,11 +137,12 @@ test("one scan separates a real Buy pattern from data issues; details open witho
   const plan = el.querySelector('[aria-label="Manual plan for SBIN"]');
   assert.ok(plan.querySelector("svg"));
   assert.ok(el.querySelector("#scanner-results").closest("[hidden]"));
-  await change(el, "Your quantity (shares)", "100");
+  await change(el, "Your quantity (shares)", "10");
+  await change(el, "Round-trip brokerage (₹)", "0");
   assert.equal(
     plan.querySelector('[aria-label="Trade decision"] [role="status"]')
       .textContent,
-    "Buy",
+    "SETUP ELIGIBLE · Paper buy",
   );
   assert.equal(localStorage.getItem("paper_trading_book_v1"), book);
   assert.equal(localStorage.getItem("watchlist"), '["SBIN"]');
@@ -375,12 +376,13 @@ test("short radar uses its own bearish strategy and exact chart levels; editing 
   assert.equal(el.querySelectorAll("#scanner-results article").length, 1);
   assert.match(el.querySelector("article").textContent, /Short candidate/);
   await click(el, "View plan SBIN");
-  await change(el, "Your quantity (shares)", "100");
+  await change(el, "Your quantity (shares)", "10");
+  await change(el, "Round-trip brokerage (₹)", "0");
   const panel = el.querySelector('[aria-label="Manual plan for SBIN"]');
   assert.equal(
     panel.querySelector('[aria-label="Trade decision"] [role="status"]')
       .textContent,
-    "Short",
+    "SETUP ELIGIBLE · Paper short",
   );
   assert.match(
     panel.querySelector("svg title").textContent,
@@ -399,7 +401,12 @@ test("afternoon scan shows cost WAIT, saves only an explicit plan, deduplicates 
     "my_review_list_intraday_v1",
     "scanner_last_report_v1",
   ];
-  protectedKeys.forEach((k) => localStorage.setItem(k, "preserve"));
+  const preserved = {
+    paper_trading_book_v1: JSON.stringify(require("../lib/paperBook.ts").emptyPaperBook()),
+    scanner_paper_journal_v1: JSON.stringify(require("../lib/scannerJournal.ts").emptyScannerBook()),
+    swing_paper_journal_v1: JSON.stringify(require("../lib/swingJournal.ts").emptySwingBook()),
+  };
+  protectedKeys.forEach(k => localStorage.setItem(k, preserved[k] || "preserve"));
   const originalLocks = navigator.locks;
   Object.defineProperty(navigator, "locks", {
     configurable: true,
@@ -432,7 +439,8 @@ test("afternoon scan shows cost WAIT, saves only an explicit plan, deduplicates 
     /WAIT · costs leave too little reward/,
   );
   assert.equal(button(el, "Save paper plan").disabled, true);
-  await change(el, "Your quantity (shares)", "100");
+  await change(el, "Your quantity (shares)", "10");
+  await change(el, "Round-trip brokerage (₹)", "0");
   assert.equal(button(el, "Save paper plan").disabled, false);
   await click(el, "Save paper plan");
   await click(el, "Save paper plan");
@@ -448,7 +456,7 @@ test("afternoon scan shows cost WAIT, saves only an explicit plan, deduplicates 
     "SBIN",
   );
   for (const key of protectedKeys)
-    assert.equal(localStorage.getItem(key), "preserve", key);
+    assert.equal(localStorage.getItem(key), preserved[key] || "preserve", key);
   currentTime += 31000;
   await click(el, "Save paper plan");
   assert.match(el.textContent, /needs a fresh recheck/);

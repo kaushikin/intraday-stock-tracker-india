@@ -1,4 +1,6 @@
 "use client";
+import { withPaperRiskLock } from "@/lib/paperRisk";
+import { guardLegacyRisk } from "@/lib/paperAccountStorage";
 import { useCallback, useEffect, useState } from "react";
 import { PAPER_BOOK_KEY, type AccountPosition } from "@/lib/paperBook";
 import { SCANNER_BOOK_KEY } from "@/lib/scannerJournal";
@@ -60,7 +62,7 @@ export function useSwingBook() {
         throw new Error(
           "Use a current secure browser to save journals safely.",
         );
-      await navigator.locks.request(PAPER_BOOK_KEY, () =>
+      await withPaperRiskLock(() => navigator.locks.request(PAPER_BOOK_KEY, () =>
         navigator.locks.request(SCANNER_BOOK_KEY, () =>
           navigator.locks.request(SWING_BOOK_KEY, () => {
             const latest = parseSwingBook(localStorage.getItem(SWING_BOOK_KEY)),
@@ -69,11 +71,12 @@ export function useSwingBook() {
               raw = JSON.stringify(next);
             parseSwingBook(raw);
             if (needsOther) validateSwingTimeline(next.positions, external);
+            guardLegacyRisk(latest.positions, next.positions, "swing");
             localStorage.setItem(SWING_BOOK_KEY, raw);
             window.dispatchEvent(new Event("swingBookUpdated"));
           }),
         ),
-      );
+      ));
     },
     [],
   );

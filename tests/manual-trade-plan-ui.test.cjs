@@ -85,8 +85,8 @@ test("manual plan updates quantity/costs, exposes negative reward and editable l
   assert.match(el.querySelector('[role="alert"]').textContent, /whole shares/);
   assert.equal(localStorage.getItem("paper_trading_book_v1"), before);
   assert.equal(localStorage.length, 1);
-  assert.equal(el.querySelectorAll("button").length, 1);
-  assert.equal(el.querySelector("button").disabled, true);
+  assert.equal(el.querySelectorAll("button").length, 2);
+  assert.equal([...el.querySelectorAll("button")].find(b => b.textContent === "Save paper plan").disabled, true);
 });
 
 test("chart uses supplied candles, updates price levels and stops approving manually edited levels", async (t) => {
@@ -130,6 +130,6 @@ test("chart uses supplied candles, updates price levels and stops approving manu
   await act(async () => Simulate.change(target, { target: { value: "220" } }));
   assert.match(svg.querySelector("title").textContent, /target ₹220.00/);
   assert.match(el.textContent, /strategy has not validated/);
-  assert.equal(el.querySelectorAll("button").length, 1);
-  assert.equal(el.querySelector("button").disabled, true);
+  assert.equal(el.querySelectorAll("button").length, 2);
+  assert.equal([...el.querySelectorAll("button")].find(b => b.textContent === "Save paper plan").disabled, true);
 });

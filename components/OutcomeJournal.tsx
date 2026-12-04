@@ -1,6 +1,8 @@
 "use client";
 import Link from "@/components/WorkspaceLink";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { PaperStrategyStats } from "./PaperRiskDashboard";
+import { FeedCheckError } from "@/lib/liveFeedValidation";
 import {
   AFTERNOON_LOG_KEY,
   AFTERNOON_LOG_EVENT,
@@ -92,6 +94,14 @@ function OutcomeForm({
   });
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const job = useRef<AbortController | null>(null);
+  const [cooldown, setCooldown] = useState(0), [clock, setClock] = useState(0);
+  useEffect(() => {
+    const pause = () => { if (document.hidden || navigator.onLine === false) job.current?.abort(); };
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    document.addEventListener("visibilitychange", pause); window.addEventListener("offline", pause);
+    return () => { job.current?.abort(); clearInterval(timer); document.removeEventListener("visibilitychange", pause); window.removeEventListener("offline", pause); };
+  }, []);
   const field = (key: keyof typeof v, label: string, type = "number") => (
     <label className="block min-w-0 text-sm">
       {label}
@@ -136,8 +146,10 @@ function OutcomeForm({
   };
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy || Date.now() < cooldown) return;
     setBusy(true);
     setError("");
+    const controller = new AbortController(); job.current = controller;
     try {
       await updateOutcome(
         record.id,
@@ -156,6 +168,7 @@ function OutcomeForm({
                   entry: observedEntry(),
                   exit: observedExit(),
                 },
+        controller.signal,
       );
       onDone(
         action === "CLOSE"
@@ -168,6 +181,7 @@ function OutcomeForm({
       );
     } catch (e) {
       setError((e as Error).message);
+      if (action === "ENTER") setCooldown(Date.now() + (e instanceof FeedCheckError ? e.retryAfterMs : 5000));
     } finally {
       setBusy(false);
     }
@@ -219,6 +233,7 @@ function OutcomeForm({
             Enter the price you observed. This does not place a broker order or
             choose a quantity for you.
           </p>
+          {action === "ENTER" && <p className="text-xs text-amber-200">Saving a new entry checks the live feed and remaining account limits again. An old saved plan is not a fresh entry signal. Past records, exits and corrections remain available.</p>}
         </>
       )}
       {(action === "CLOSE" || correction) && (
@@ -293,11 +308,12 @@ function OutcomeForm({
       <div className="flex flex-wrap gap-2">
         <button
           className={button + " bg-teal-800 text-white"}
-          disabled={busy}
+          disabled={busy || cooldown > clock}
           type="submit"
         >
           {busy
-            ? "Saving…"
+            ? action === "ENTER" ? "Checking live feed and limits…" : "Saving…"
+            : cooldown > clock ? "Wait before retrying"
             : action === "ENTER"
               ? "Save paper entry"
               : action === "CLOSE"
@@ -403,6 +419,7 @@ export default function OutcomeJournal() {
           devices.
         </p>
       </div>
+      <PaperStrategyStats />
       <div className="grid grid-cols-2 gap-3">
         <label className="text-sm">
           Mode

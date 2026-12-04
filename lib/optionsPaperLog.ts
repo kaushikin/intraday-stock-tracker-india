@@ -1,6 +1,8 @@
 import { istDateKey } from "./marketHours";
 import { exchangeTimestamp } from "./strictTime";
 import { contractProblem } from "./indexOptions";
+import { assertPaperRisk } from "./paperAccountStorage";
+import { withPaperRiskLock } from "./paperRisk";
 import {
   historicalOptionFeesV1,
   OPTIONS_FEE_VERSION,
@@ -146,7 +148,7 @@ export async function saveOptionsPlan(
 ) {
   if (!navigator.locks)
     throw Error("Use Chrome with secure storage locks to save a paper plan.");
-  return navigator.locks.request(OPTIONS_LOG_KEY, () => {
+  return withPaperRiskLock(() => {
     if (!stillCurrent())
       throw Error("Review paused or changed. Recheck before saving.");
     const now = new Date(),
@@ -158,6 +160,7 @@ export async function saveOptionsPlan(
     const rows = parseOptionsLog(localStorage.getItem(OPTIONS_LOG_KEY));
     if (rows.some((r) => r.id === id))
       return "This contract and index candle are already saved.";
+    assertPaperRisk(check.math.totalLoss, check.math.premium + Math.max(check.math.stopFees.total, check.math.targetFees.total) + inputs.reserve);
     if (rows.length >= 100)
       throw Error(
         "Options log is full. Export your records before starting another study.",
@@ -182,6 +185,7 @@ export async function saveOptionsPlan(
     const next = JSON.stringify([...rows, record]);
     parseOptionsLog(next);
     localStorage.setItem(OPTIONS_LOG_KEY, next);
+    window.dispatchEvent(new Event("options-paper-log-updated"));
     return "Options paper plan saved. No trade was executed.";
   });
 }
@@ -190,7 +194,7 @@ export async function saveOptionsPlan(
 export async function restoreOptionsLog(raw: string) {
   const incoming = parseOptionsLog(raw);
   if (!navigator.locks) throw Error("Secure storage locks unavailable.");
-  return navigator.locks.request(OPTIONS_LOG_KEY, () => {
+  return withPaperRiskLock(() => {
     const current = parseOptionsLog(localStorage.getItem(OPTIONS_LOG_KEY)),
       map = new Map(current.map((r) => [r.id, r]));
     for (const r of incoming) {
@@ -202,5 +206,6 @@ export async function restoreOptionsLog(raw: string) {
     const next = JSON.stringify([...map.values()]);
     parseOptionsLog(next);
     localStorage.setItem(OPTIONS_LOG_KEY, next);
+    window.dispatchEvent(new Event("options-paper-log-updated"));
   });
 }

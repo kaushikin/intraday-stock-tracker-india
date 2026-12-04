@@ -3,6 +3,8 @@ import {
   validManualPlan,
   type ManualTradePlan,
 } from "./manualTradePlan";
+import { assertPaperRisk } from "./paperAccountStorage";
+import { withPaperRiskLock } from "./paperRisk";
 export const AFTERNOON_LOG_KEY = "afternoon_paper_plans_v1";
 export const AFTERNOON_LOG_EVENT = "afternoon-paper-log-updated";
 export type AfternoonRecord = {
@@ -72,6 +74,8 @@ export async function saveAfternoonPlan(
       throw Error("Paper log is full. Export it before starting a new study.");
     const next = JSON.stringify([...rows, record]);
     parseAfternoonLog(next);
+    const c = evaluateManualPlan("AFTERNOON", record.plan.entry, record.plan.stop, record.plan.target, record.quantity, record.brokerage, record.reserve, record.plan.side);
+    assertPaperRisk(c.totalLoss, c.cash);
     localStorage.setItem(AFTERNOON_LOG_KEY, next);
     window.dispatchEvent(new Event(AFTERNOON_LOG_EVENT));
     return "Paper plan saved — not a filled trade.";
@@ -80,5 +84,5 @@ export async function saveAfternoonPlan(
     throw Error(
       "This browser cannot safely save the paper log. Use My review list instead.",
     );
-  return navigator.locks.request(AFTERNOON_LOG_KEY, save);
+  return withPaperRiskLock(save);
 }

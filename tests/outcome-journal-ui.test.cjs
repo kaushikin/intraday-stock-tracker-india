@@ -3,7 +3,7 @@ const test = require("node:test"),
   assert = require("node:assert/strict"),
   { JSDOM } = require("jsdom");
 const dom = new JSDOM("<html><body></body></html>", {
-  url: "https://outcome.test/outcomes",
+  pretendToBeVisual: true, url: "https://outcome.test/outcomes",
 });
 for (const k of [
   "window",
@@ -30,6 +30,10 @@ const React = require("react"),
   { Simulate } = require("react-dom/test-utils");
 const Component = require("../components/OutcomeJournal.tsx").default,
   j = require("../lib/outcomeJournal.ts");
+// Persistence tests isolate networking; live-feed gate has dedicated integration tests.
+const feedModule = require("../lib/liveFeedValidation.ts");
+feedModule.loadEntryFeed = async () => ({kind: "cash"});
+feedModule.entryFeedProblem = () => null;
 const plan = {
   version: 1,
   symbol: "SBIN",
@@ -43,7 +47,7 @@ const plan = {
   basis: "Test pattern",
 };
 const row = (p = {}) =>
-  j.cashRecord({ ...plan, ...p }, 10, 65, 25, "2026-12-01T04:20:00.000Z");
+  j.cashRecord({ ...plan, ...p }, 10, 0, 0, "2026-12-01T04:20:00.000Z");
 const button = (el, text) =>
   [...el.querySelectorAll("button")].find((x) => x.textContent === text);
 const click = async (el, text) => {
@@ -79,7 +83,7 @@ async function mount(t) {
 test.beforeEach(() => localStorage.clear());
 test("simple entry/exit flow requires explicit charges and reports a loss despite a gross gain; reload retains it", async (t) => {
   localStorage.setItem(j.OUTCOME_KEY, j.serialiseOutcomes([row()]));
-  localStorage.setItem("paper_trading_book_v1", "preserve");
+  localStorage.setItem("paper_trading_book_v1", '{"version":1,"positions":[],"observations":[]}');
   const el = await mount(t);
   assert.match(el.textContent, /No closed outcomes yet/);
   await click(el, "Record paper entry");
@@ -106,8 +110,8 @@ test("simple entry/exit flow requires explicit charges and reports a loss despit
     /−₹25.00/,
   );
   await field(el, "Show", "CLOSED");
-  assert.match(el.querySelector("article").textContent, /Net result −₹25.00/);
-  assert.equal(localStorage.getItem("paper_trading_book_v1"), "preserve");
+  assert.match(el.querySelector("article[aria-label$=outcome]").textContent, /Net result −₹25.00/);
+  assert.equal(localStorage.getItem("paper_trading_book_v1"), '{"version":1,"positions":[],"observations":[]}');
   const other = await mount(t);
   await field(other, "Show", "CLOSED");
   assert.match(other.textContent, /−₹25.00/);
@@ -142,7 +146,7 @@ test("Short and skipped plans remain separate; correction keeps history and upda
   await submit(el);
   assert.match(el.textContent, /1 skipped/);
   await field(el, "Show", "CLOSED");
-  assert.match(el.querySelector("article").textContent, /Short/);
+  assert.match(el.querySelector("article[aria-label$=outcome]").textContent, /Short/);
   await click(el, "Correct outcome");
   await field(el, "Total charges ₹", "25");
   await submit(el);

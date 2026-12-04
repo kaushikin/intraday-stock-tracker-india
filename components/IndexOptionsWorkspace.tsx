@@ -5,6 +5,9 @@ import TradePlanChart from "./TradePlanChart";
 import ReviewDataStatus from "./ReviewDataStatus";
 import { useReviewGuard } from "@/hooks/useReviewGuard";
 import TradeDecisionCard from "./TradeDecisionCard";
+import { usePaperRisk } from "@/hooks/usePaperRisk";
+import { affordableQuantity, paperRiskReasons } from "@/lib/paperRisk";
+import { optionMath } from "@/lib/indexOptions";
 import { OutcomeJournalLink } from "./OutcomeJournal";
 import {
   assessOption,
@@ -50,6 +53,7 @@ const button =
 const inputClass =
   "mt-2 w-full min-w-0 rounded-xl border border-slate-600 bg-slate-950 px-3 py-3 text-white";
 export default function IndexOptionsWorkspace() {
+  const risk = usePaperRisk();
   const [index, setIndex] = useState<OptionIndex>("NIFTY"),
     [kind, setKind] = useState<OptionKind>("CE");
   const [snapshot, setSnapshot] = useState<OptionsSnapshot | null>(null),
@@ -195,6 +199,12 @@ export default function IndexOptionsWorkspace() {
   const check =
       snapshot?.selected && now ? assessOption(snapshot, p, now) : null,
     selected = snapshot?.selected;
+  const riskReasons = paperRiskReasons(risk.account, check?.math?.totalLoss, check?.math ? check.math.premium + Math.max(check.math.stopFees.total, check.math.targetFees.total) + p.reserve : undefined, risk.error);
+  const riskOK = riskReasons.length === 0;
+  const sizedUnits = selected ? affordableQuantity(risk.account, selected.contract.lotSize, Math.min(selected.contract.lotSize * 100, selected.contract.freezeUnits - 1), quantity => {
+    const c = optionMath(selected.contract, { ...p, lots: quantity / selected.contract.lotSize });
+    return { risk: c.totalLoss, cash: c.premium + Math.max(c.stopFees.total, c.targetFees.total) + p.reserve };
+  }) : 0;
   const unavailable = busy || !!(now && now.getTime() < cooldown);
   const snapshotExpired =
     !snapshot ||
@@ -203,7 +213,7 @@ export default function IndexOptionsWorkspace() {
     guard.paused ||
     !!(now && snapshot && underlyingDataProblem(snapshot, now));
   async function save() {
-    if (!snapshot || busy || !ack || document.hidden) return;
+    if (!snapshot || busy || !ack || !riskOK || document.hidden) return;
     try {
       setMessage(
         await saveOptionsPlan(
@@ -506,10 +516,10 @@ export default function IndexOptionsWorkspace() {
             disabled={unavailable}
           />
           <TradeDecisionCard
-            action={check?.ok && !guard.paused ? "BUY" : "WAIT"}
+            action={check?.ok && !guard.paused && riskOK ? "BUY" : "WAIT"}
             optionKind={selected.contract.kind}
             headline={
-              check?.ok && !guard.paused
+              !riskOK ? [...riskReasons, ...(check?.reasons || [])].join(" ") : check?.ok && !guard.paused
                 ? "Paper checks passed. Confirm your levels and event risk before saving."
                 : guard.paused
                   ? "Paused reference. Recheck data before a new plan."
@@ -523,6 +533,10 @@ export default function IndexOptionsWorkspace() {
             netTarget={check?.math?.netTarget}
             totalLoss={check?.math?.totalLoss}
           />
+          <div className="mt-3 rounded-xl border border-slate-700 p-3 text-sm"><strong>CE / PE stays in paper mode.</strong><p className="mt-2">Maximum within your account budget: {sizedUnits / selected.contract.lotSize} whole lots ({sizedUnits} units), including costs and reserve.</p>
+            <button type="button" className="mt-2 rounded-lg border border-teal-600 px-3 py-2 disabled:opacity-40" disabled={!sizedUnits || busy} onClick={() => { setLots(String(sizedUnits / selected.contract.lotSize)); setAck(false); }}>Use risk-sized lots</button>
+            {!sizedUnits && <p className="mt-2 text-amber-200">WAIT · even one whole lot does not fit, or premium inputs are incomplete. Do not change the stop merely to fit.</p>}
+          </div>
 
           <details className="mt-4 text-sm">
             <summary className="cursor-pointer py-2 text-teal-200">
@@ -567,8 +581,7 @@ export default function IndexOptionsWorkspace() {
           </div>
           <p className="mt-2 text-xs text-slate-400">
             For both CE and PE purchases: stop premium below entry, target
-            premium above entry. Choose your own levels; the app does not size
-            your risk.
+            premium above entry. Choose valid levels first; the account sizes only whole lots within your risk and cash limits.
           </p>
           <TradePlanChart
             plan={{
@@ -671,7 +684,7 @@ export default function IndexOptionsWorkspace() {
             <input
               type="checkbox"
               checked={ack}
-              disabled={busy || guard.paused || !check?.ok}
+              disabled={busy || guard.paused || !check?.ok || !riskOK}
               onChange={(e) => setAck(e.target.checked)}
               className="mt-1 h-5 w-5 shrink-0"
             />
@@ -681,7 +694,7 @@ export default function IndexOptionsWorkspace() {
           <button
             className={"mt-4 w-full " + button}
             disabled={
-              busy || guard.paused || !check?.ok || !ack || !!storageError
+              busy || guard.paused || !check?.ok || !riskOK || !ack || !!storageError
             }
             onClick={save}
           >

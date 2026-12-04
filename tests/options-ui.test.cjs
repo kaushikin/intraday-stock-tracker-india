@@ -96,7 +96,7 @@ async function mount(t) {
 }
 test("simple CE review has no mount fetch, saves only explicitly and preserves stock journals", async (t) => {
   const el = await mount(t);
-  localStorage.setItem("paper_trading_book_v1", "stock-records");
+  localStorage.setItem("paper_trading_book_v1", '{"version":1,"positions":[],"observations":[]}');
   assert.equal(calls.length, 0);
   await click(el, "Check CE / PE");
   assert.match(el.textContent, /CE to review/);
@@ -105,7 +105,8 @@ test("simple CE review has no mount fetch, saves only explicitly and preserves s
     await new Promise((r) => setTimeout(r, 1050));
   });
   await click(el, "Review 25000 CE");
-  await field(el, "Stop premium ₹", "90");
+  await field(el, "Stop premium ₹", "99");
+  await field(el, "Brokerage total ₹", "0");
   await field(el, "Target premium ₹", "130");
   assert.match(el.textContent, /Paper checks passed/);
   assert.equal(localStorage.getItem(log.OPTIONS_LOG_KEY), null);
@@ -120,7 +121,7 @@ test("simple CE review has no mount fetch, saves only explicitly and preserves s
     log.parseOptionsLog(localStorage.getItem(log.OPTIONS_LOG_KEY)).length,
     1,
   );
-  assert.equal(localStorage.getItem("paper_trading_book_v1"), "stock-records");
+  assert.equal(localStorage.getItem("paper_trading_book_v1"), '{"version":1,"positions":[],"observations":[]}');
   await click(el, "Save options paper plan");
   assert.equal(
     log.parseOptionsLog(localStorage.getItem(log.OPTIONS_LOG_KEY)).length,
@@ -136,7 +137,8 @@ test("Bank Nifty PE remains an option purchase; bad net reward blocks saving", a
     await new Promise((r) => setTimeout(r, 1050));
   });
   await click(el, "Review 55000 PE");
-  await field(el, "Stop premium ₹", "90");
+  await field(el, "Stop premium ₹", "99");
+  await field(el, "Brokerage total ₹", "0");
   await field(el, "Target premium ₹", "100.05");
   assert.match(el.textContent, /After costs, target gain does not exceed/);
   assert.equal(find(el, "Save options paper plan").disabled, true);
@@ -153,7 +155,8 @@ test("save rechecks time inside storage lock and never overwrites corrupt record
     await new Promise((r) => setTimeout(r, 1050));
   });
   await click(el, "Review 25000 CE");
-  await field(el, "Stop premium ₹", "90");
+  await field(el, "Stop premium ₹", "99");
+  await field(el, "Brokerage total ₹", "0");
   await field(el, "Target premium ₹", "130");
   await act(async () =>
     Simulate.change(el.querySelector("input[type=checkbox]"), {

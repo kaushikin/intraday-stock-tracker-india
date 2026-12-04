@@ -12,6 +12,9 @@ import {
   saveAfternoonPlan,
 } from "./afternoonPaperLog";
 import { OPTIONS_LOG_KEY, parseOptionsLog } from "./optionsPaperLog";
+import { withPaperRiskLock } from "./paperRisk";
+import { assertPaperRisk, outcomeRiskCost } from "./paperAccountStorage";
+import { loadEntryFeed, entryFeedProblem, type EntryFeed } from "./liveFeedValidation";
 
 export const OUTCOME_KEY = "manual_outcome_journal_v1";
 export const OUTCOME_EVENT = "manual-outcome-updated";
@@ -323,7 +326,7 @@ async function locked<T>(action: () => T) {
     throw Error(
       "Open this app in Chrome with secure storage to save your journal.",
     );
-  return navigator.locks.request(OUTCOME_KEY, action);
+  return withPaperRiskLock(action);
 }
 export async function saveCashOutcomePlan(args: {
   plan: ManualTradePlan;
@@ -401,6 +404,8 @@ export async function saveCashOutcomePlan(args: {
     );
     if (rows.some((x) => x.id === r.id))
       return "This pattern is already in the outcome journal.";
+    const cost = outcomeRiskCost(r);
+    assertPaperRisk(cost.risk, cost.cash);
     write([...rows, r]);
     return "Paper plan saved. Record an entry only if you observe one.";
   });
@@ -471,7 +476,17 @@ export async function updateOutcome(
   id: string,
   revision: number,
   action: OutcomeAction,
+  signal?: AbortSignal,
 ) {
+  let feed: EntryFeed | undefined;
+  if (action.type === "ENTER") {
+    if (document.hidden || navigator.onLine === false) throw Error("Keep this app visible and online to validate a paper entry.");
+    const current = readOutcomeJournal().find(r => r.id === id);
+    if (!current || current.revision !== revision || current.status !== "PLANNED") throw Error("This record changed in another tab. Review the latest journal before saving.");
+    const candidate = applyOutcome(current, action), cost = outcomeRiskCost(candidate);
+    assertPaperRisk(cost.risk, cost.cash);
+    feed = await loadEntryFeed(current, signal || AbortSignal.timeout(55000));
+  }
   return locked(() => {
     const r = readOutcomeJournal().find((r) => r.id === id);
     if (!r || r.revision !== revision)
@@ -479,6 +494,16 @@ export async function updateOutcome(
         "This record changed in another tab. Review the latest journal before saving.",
       );
     const next = applyOutcome(r, action);
+    if (action.type === "ENTER") {
+      signal?.throwIfAborted();
+      if (document.hidden || navigator.onLine === false) throw Error("Review paused. Recheck the live feed before entry.");
+      const problem = feed ? entryFeedProblem(r, feed) : "Fresh entry feed missing.";
+      if (problem) throw Error("WAIT · " + problem);
+      const cost = outcomeRiskCost(next);
+      assertPaperRisk(cost.risk, cost.cash);
+      // Backdated observations cannot sidestep a loss limit at the entry time.
+      assertPaperRisk(cost.risk, cost.cash, undefined, new Date(next.entry!.at));
+    }
     const rows = parseOutcomeBook(localStorage.getItem(OUTCOME_KEY)).filter(
       (x) => x.id !== id,
     );

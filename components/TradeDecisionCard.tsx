@@ -67,10 +67,10 @@ export default function TradeDecisionCard({
     >
       <p role="status" className="text-2xl font-semibold">
         {action === "BUY"
-          ? "Buy" + (optionKind ? " " + optionKind : "")
+          ? "SETUP ELIGIBLE · Paper buy" + (optionKind ? " " + optionKind : "")
           : action === "SELL"
-            ? "Short"
-            : "Wait"}
+            ? "SETUP ELIGIBLE · Paper short"
+            : "WAIT"}
       </p>
       <p className="mt-1 text-sm text-slate-300">
         {action === "DATA"
@@ -100,7 +100,7 @@ export default function TradeDecisionCard({
         {Number.isSafeInteger(quantity) && quantity > 0
           ? `For your ${quantity} ${optionKind ? "units" : "shares"}. `
           : ""}
-        Estimates, not recorded profits. You choose quantity and loss planning.
+        Estimates, not recorded profits. The ₹100 trade limit includes costs and your execution reserve. Gaps can cause a larger loss.
       </p>
     </div>
   );

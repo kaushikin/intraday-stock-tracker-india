@@ -4,6 +4,8 @@ import { OutcomeJournalLink } from "./OutcomeJournal";
 import ReviewDataStatus from "./ReviewDataStatus";
 import { useReviewGuard } from "@/hooks/useReviewGuard";
 import TradeDecisionCard from "./TradeDecisionCard";
+import { usePaperRisk } from "@/hooks/usePaperRisk";
+import { affordableQuantity, paperRiskReasons } from "@/lib/paperRisk";
 import { useReviewTime } from "@/hooks/useReviewTime";
 import { useState, useRef } from "react";
 import type { CandleData, PriceData } from "@/contexts/AppContext";
@@ -42,6 +44,7 @@ export default function ManualTradePlan({
 }) {
   now = useReviewTime(now);
   const guard = useReviewGuard(evidence?.checkedAt);
+  const risk = usePaperRisk();
   referenceOnly = referenceOnly || guard.paused;
   const latest = useRef({
     referenceOnly,
@@ -98,6 +101,12 @@ export default function ManualTradePlan({
     result?.totalLoss,
   );
   const [paperMessage, setPaperMessage] = useState("");
+  const riskReasons = paperRiskReasons(risk.account, result?.totalLoss, result?.cash, risk.error);
+  const eligible = decision.pass && riskReasons.length === 0;
+  const sizedQuantity = affordableQuantity(risk.account, 1, 100000, quantity => {
+    const c = evaluateManualPlan(plan.mode, Number(values.entry), Number(values.stop), Number(values.target), quantity, Number(values.brokerage), Number(values.reserve), plan.side);
+    return { risk: c.totalLoss, cash: c.cash };
+  });
   const short = plan.side === "SELL";
   return (
     <section
@@ -118,9 +127,14 @@ export default function ManualTradePlan({
           }
         />
       </label>
+      <div className="mt-3 rounded-xl border border-slate-700 p-3 text-sm">
+        <p>Maximum within your available cash and risk: <strong>{sizedQuantity} whole shares</strong>. Includes estimated fees and your execution reserve.</p>
+        <button type="button" className="mt-2 rounded-lg border border-teal-600 px-3 py-2 disabled:opacity-40" disabled={!sizedQuantity || !!error} onClick={() => setValues(v => ({ ...v, quantity: String(sizedQuantity) }))}>Use risk-sized quantity</button>
+        {!sizedQuantity && <p className="mt-2 text-amber-200">WAIT · no quantity fits the current inputs and budget. Do not tighten the stop merely to fit.</p>}
+      </div>
       <TradeDecisionCard
         action={
-          decision.pass
+          eligible
             ? short
               ? "SELL"
               : "BUY"
@@ -128,7 +142,7 @@ export default function ManualTradePlan({
               ? "DATA"
               : "WAIT"
         }
-        headline={decision.headline}
+        headline={[...riskReasons, decision.headline].join(" ")}
         entry={Number(values.entry)}
         stop={Number(values.stop)}
         target={Number(values.target)}
@@ -136,6 +150,7 @@ export default function ManualTradePlan({
         totalLoss={result?.totalLoss}
         quantity={Number(values.quantity)}
       />
+      {riskReasons.length > 0 && <p className="mt-2 text-sm text-amber-200" role="status">Account check: {riskReasons.join(" ")}</p>}
       <ReviewDataStatus
         now={now}
         feedTime={quote?.exchangeTime}
@@ -374,7 +389,7 @@ export default function ManualTradePlan({
         <div className="mt-4">
           <button
             className="scanner-primary disabled:opacity-50"
-            disabled={!decision.pass || !result}
+            disabled={!eligible || !result}
             onClick={async () => {
               try {
                 setPaperMessage(
@@ -404,7 +419,7 @@ export default function ManualTradePlan({
             Save paper plan
           </button>
           <p className="mt-2 text-xs text-slate-400">
-            {decision.pass
+            {eligible
               ? "Records a plan only, not a fill. Review actual entry and exit yourself."
               : "Recheck until the chart, quote and after-cost checks pass. You can bookmark the share in My review list meanwhile."}
           </p>

@@ -6,6 +6,7 @@ import { LayoutDashboard, ArrowLeftRight, BookOpen, Activity, ListChecks, ArrowU
 import MarketStatus from "./MarketStatus";
 import AppVersion from "./AppVersion";
 import ConnectionNotice from "./ConnectionNotice";
+import PaperRiskDashboard from "./PaperRiskDashboard";
 import { NiftydeskContext } from "./WorkspaceLink";
 const navigation = [
   ["Market radar", "/niftydesk", LayoutDashboard],
@@ -25,6 +26,6 @@ export default function NiftydeskShell({children}: {children: ReactNode}) {
     </aside><div className="nd-main"><header className="nd-header"><div><span>Workspace / </span><strong>{navigation.find(([,href])=>href===active)?.[0] || 'Market radar'}</strong><AppVersion/></div><div className="nd-session"><MarketStatus/><ConnectionNotice/></div></header>
       <main id="nifty-content" className="nd-content"><div className="nd-intro"><p>OBSERVE FIRST. TRADE ON PAPER.</p><h1>{active==='/niftydesk/options'?'Every contract. Every detail.':active==='/niftydesk/journal'?'A record, not a prediction.':active==='/niftydesk/health'?'Know your data.':active==='/niftydesk/guide'?'A calmer daily routine.':'Your market, in focus.'}</h1><div>Real provider data on request. Review freshness, costs and the exact contract before saving.</div></div>
       <div className="nd-notice">Paper workspace · No automatic fills. Saved plans and observed outcomes remain separate. Provider metadata is not independent exchange verification.</div>
-      <div className="nd-engine">{children}</div><footer className="nd-footer">Niftydesk · Uses your existing private app’s server connection and paper journals. The standalone demo journal is separate.</footer></main></div>
+      <PaperRiskDashboard/><div className="nd-engine">{children}</div><footer className="nd-footer">Niftydesk · Uses your existing private app’s server connection and paper journals. The standalone demo journal is separate.</footer></main></div>
   </div></NiftydeskContext.Provider>;
 }

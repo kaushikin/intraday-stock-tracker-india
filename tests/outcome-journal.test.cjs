@@ -3,8 +3,8 @@ const test = require("node:test"),
   assert = require("node:assert/strict");
 const j = require("../lib/outcomeJournal.ts");
 const { JSDOM } = require("jsdom");
-const dom = new JSDOM("", { url: "https://outcome.test" });
-for (const k of ["window", "navigator", "localStorage", "Event"])
+const dom = new JSDOM("", { pretendToBeVisual: true, url: "https://outcome.test" });
+for (const k of ["window", "document", "navigator", "localStorage", "Event"])
   Object.defineProperty(global, k, {
     value: dom.window[k],
     configurable: true,
@@ -20,6 +20,10 @@ Object.defineProperty(navigator, "locks", {
     },
   },
 });
+// Persistence tests isolate networking; live-feed gate has dedicated integration tests.
+const feedModule = require("../lib/liveFeedValidation.ts");
+feedModule.loadEntryFeed = async () => ({kind: "cash"});
+feedModule.entryFeedProblem = () => null;
 const plan = {
   version: 1,
   symbol: "SBIN",
@@ -43,7 +47,7 @@ const exit = {
   notes: "Observed prices; verified paper costs.",
 };
 const row = (over = {}) =>
-  j.cashRecord({ ...plan, ...over }, 10, 65, 25, savedAt);
+  j.cashRecord({ ...plan, ...over }, 10, 0, 0, savedAt);
 const put = (r) => localStorage.setItem(j.OUTCOME_KEY, j.serialiseOutcomes(r));
 test.beforeEach(() => localStorage.clear());
 
@@ -185,19 +189,19 @@ test("legacy afternoon plans appear without writes and acquire outcomes only on 
       savedAt,
       plan: p,
       quantity: 10,
-      brokerage: 65,
-      reserve: 25,
+      brokerage: 0,
+      reserve: 0,
     },
   ]);
   localStorage.setItem("afternoon_paper_plans_v1", old);
-  localStorage.setItem("paper_trading_book_v1", "untouched");
+  localStorage.setItem("paper_trading_book_v1", '{"version":1,"positions":[],"observations":[]}');
   const before = localStorage.length,
     r = j.readOutcomeJournal()[0];
   assert.equal(localStorage.length, before);
   assert.equal(r.mode, "AFTERNOON");
   await j.updateOutcome(r.id, 0, { type: "ENTER", entry });
   assert.equal(localStorage.getItem("afternoon_paper_plans_v1"), old);
-  assert.equal(localStorage.getItem("paper_trading_book_v1"), "untouched");
+  assert.equal(localStorage.getItem("paper_trading_book_v1"), '{"version":1,"positions":[],"observations":[]}');
   assert.equal(j.readOutcomeJournal().length, 1);
   assert.equal(j.readOutcomeJournal()[0].status, "OPEN");
 });
@@ -266,8 +270,8 @@ test("restoring outcomes over matching legacy plan originals preserves both", as
       savedAt,
       plan: p,
       quantity: 10,
-      brokerage: 65,
-      reserve: 25,
+      brokerage: 0,
+      reserve: 0,
     },
   ]);
   localStorage.setItem("afternoon_paper_plans_v1", old);
@@ -311,8 +315,8 @@ test("cash saving keeps manual quantity, isolates modes, deduplicates and rechec
       plan: d.plan,
       evidence: d.evidence,
       quote: f.quote,
-      quantity: 100,
-      brokerage: 65,
+      quantity: 10,
+      brokerage: 0,
       reserve: 0,
       referenceOnly: false,
       modified: false,
@@ -320,7 +324,7 @@ test("cash saving keeps manual quantity, isolates modes, deduplicates and rechec
     await j.saveCashOutcomePlan(args);
     await j.saveCashOutcomePlan(args);
     assert.equal(j.readOutcomeJournal().length, 1);
-    assert.equal(j.readOutcomeJournal()[0].plan.quantity, 100);
+    assert.equal(j.readOutcomeJournal()[0].plan.quantity, 10);
     assert.equal(localStorage.getItem("paper_trading_book_v1"), null);
     await assert.rejects(
       j.saveCashOutcomePlan({ ...args, modified: true }),

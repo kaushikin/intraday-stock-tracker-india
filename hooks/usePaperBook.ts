@@ -1,4 +1,6 @@
 "use client";
+import { withPaperRiskLock } from "@/lib/paperRisk";
+import { guardLegacyRisk } from "@/lib/paperAccountStorage";
 import { useCallback, useEffect, useState } from "react";
 import { guardCashWrite } from "@/lib/swingIntegration";
 import { parseScannerBook, SCANNER_BOOK_KEY } from "@/lib/scannerJournal";
@@ -38,7 +40,7 @@ export function usePaperBook() {
         throw new Error(
           "This browser cannot safely coordinate journal writes. Use a current browser in a secure context.",
         );
-      await navigator.locks.request(PAPER_BOOK_KEY, async () => {
+      await withPaperRiskLock(() => navigator.locks.request(PAPER_BOOK_KEY, async () => {
         const latest = parsePaperBook(localStorage.getItem(PAPER_BOOK_KEY));
         const changed = change(latest);
         // Validate before replacing anything. A quota/write failure leaves the prior journal intact.
@@ -59,12 +61,13 @@ export function usePaperBook() {
             changed.positions,
             parseScannerBook(localStorage.getItem(SCANNER_BOOK_KEY)).positions,
           );
+        guardLegacyRisk(latest.positions, changed.positions, "study");
         localStorage.setItem(PAPER_BOOK_KEY, serialized);
         setBook(changed);
         setReady(true);
         setError("");
         window.dispatchEvent(new Event("paperBookUpdated"));
-      });
+      }));
     },
     [],
   );

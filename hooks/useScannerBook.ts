@@ -1,4 +1,6 @@
 "use client";
+import { withPaperRiskLock } from "@/lib/paperRisk";
+import { guardLegacyRisk } from "@/lib/paperAccountStorage";
 import { useCallback, useEffect, useState } from "react";
 import { guardCashWrite, readSwingPositions } from "@/lib/swingIntegration";
 import { type SwingPosition } from "@/lib/swingJournal";
@@ -104,7 +106,7 @@ export function useScannerBook() {
           "Use a current secure browser with Web Locks to save paper records safely.",
         );
       // Both writers acquire the study lock first. Study contents are never written here.
-      await navigator.locks.request(PAPER_BOOK_KEY, () =>
+      await withPaperRiskLock(() => navigator.locks.request(PAPER_BOOK_KEY, () =>
         navigator.locks.request(SCANNER_BOOK_KEY, async () => {
           const latest = parseScannerBook(
             localStorage.getItem(SCANNER_BOOK_KEY),
@@ -135,10 +137,11 @@ export function useScannerBook() {
               next.positions,
               readStudy().study.positions,
             );
+          guardLegacyRisk(latest.positions, next.positions, "scanner");
           localStorage.setItem(SCANNER_BOOK_KEY, raw);
           window.dispatchEvent(new Event("scannerBookUpdated"));
         }),
-      );
+      ));
     },
     [],
   );
@@ -146,7 +149,7 @@ export function useScannerBook() {
     async (incoming: ScannerBook, replaceUnreadable: boolean) => {
       if (!navigator.locks)
         throw new Error("Use a current secure browser to restore safely.");
-      await navigator.locks.request(PAPER_BOOK_KEY, () =>
+      await withPaperRiskLock(() => navigator.locks.request(PAPER_BOOK_KEY, () =>
         navigator.locks.request(SCANNER_BOOK_KEY, async () => {
           const raw = localStorage.getItem(SCANNER_BOOK_KEY);
           let current;
@@ -165,10 +168,11 @@ export function useScannerBook() {
             next.positions,
             readStudy().study.positions,
           );
+          guardLegacyRisk(current.positions, next.positions, "scanner");
           localStorage.setItem(SCANNER_BOOK_KEY, JSON.stringify(next));
           window.dispatchEvent(new Event("scannerBookUpdated"));
         }),
-      );
+      ));
     },
     [],
   );
