@@ -33,7 +33,8 @@ export default function LoginPage() {
       }
 
       // Hard redirect so auth cookie is definitely picked up
-      window.location.href = '/dashboard';
+      const from = new URLSearchParams(window.location.search).get('from');
+      window.location.href = from && /^\/(?:niftydesk(?:\/(?:afternoon|swing|options|journal|health|guide))?|market(?:\/(?:afternoon|swing|options))?|outcomes)$/.test(from) ? from : '/dashboard';
     } catch {
       setError('Something went wrong. Please try again.');
       setLoading(false);

@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/WorkspaceLink";
 import { useEffect, useState } from "react";
 import {
   AFTERNOON_LOG_KEY,

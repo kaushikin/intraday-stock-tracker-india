@@ -1,7 +1,7 @@
 "use client";
 import ReviewDataStatus from "@/components/ReviewDataStatus";
 import { cashDataProblem } from "@/lib/reviewDataStatus";
-import Link from "next/link";
+import Link from "@/components/WorkspaceLink";
 import { OutcomeJournalLink } from "@/components/OutcomeJournal";
 import ScanModeSwitch from "@/components/ScanModeSwitch";
 import ManualTradePlan from "@/components/ManualTradePlan";

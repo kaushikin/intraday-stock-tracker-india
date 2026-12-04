@@ -26,6 +26,7 @@ import {
   type OptionIndex,
   type OptionsSnapshot,
 } from "./indexOptions";
+export class OptionDataQualityError extends Error {}
 const MASTER =
   "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json";
 let master: { day: string; rows: IndexOption[] } | undefined;
@@ -84,7 +85,7 @@ async function bars(
     signal,
   );
   const quality = validateCandles(brokerCandles(r.data), new Date());
-  if (quality.errors.length) throw Error(quality.errors.join(" "));
+  if (quality.errors.length) throw new OptionDataQualityError(`${exchange === "NFO" ? "Selected option" : "Underlying"} candle validation failed: ${quality.errors.join(" ")}`);
   const clean = quality.bars;
   if (candleCache.size >= 50)
     candleCache.delete(candleCache.keys().next().value!);

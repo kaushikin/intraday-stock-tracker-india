@@ -124,7 +124,7 @@ export function candleProblem(
       }
     }
     if (Date.parse(bars[i].time) !== expected)
-      return "Required indicator history has missing bars across verified sessions.";
+      return `Required indicator history has missing bars across verified sessions. Expected ${new Date(expected).toISOString()}, received ${bars[i].time}.`;
   }
   return null;
 }

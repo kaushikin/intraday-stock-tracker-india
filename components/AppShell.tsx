@@ -9,6 +9,7 @@ import Disclaimer from "./Disclaimer";
 import MarketStatus from "./MarketStatus";
 import AppVersion from "./AppVersion";
 import ConnectionNotice from "./ConnectionNotice";
+import NiftydeskShell from "./NiftydeskShell";
 import GoldPetalAlertGuard from "./GoldPetalAlertGuard";
 
 export default function AppShell({ children }: { children: ReactNode }) {
@@ -21,6 +22,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
         {children}
       </main>
     );
+  }
+  if (pathname === "/niftydesk" || pathname.startsWith("/niftydesk/")) {
+    return <AlertProvider><AppProvider autoRefresh={false}><AlertToasts /><NiftydeskShell>{children}</NiftydeskShell></AppProvider></AlertProvider>;
   }
   return (
     <AlertProvider>

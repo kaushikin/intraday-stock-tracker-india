@@ -1,0 +1,13 @@
+"use client";
+import { useState } from "react";
+import Link from "./WorkspaceLink";
+type Health = { configured: boolean; session: string; calendarYear: number; calendarVerified: boolean; revision: string };
+export default function NiftydeskHealth() {
+ const [health,setHealth]=useState<Health|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ async function check(){setBusy(true);setError('');try{const r=await fetch('/api/niftydesk/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error(r.status===401?'Sign in again to check the private connection.':'Connection status unavailable.');setHealth(await r.json());}catch(e){setHealth(null);setError(e instanceof Error?e.message:'Check failed.');}finally{setBusy(false);}}
+ return <section className="scanner-card space-y-4"><h2 className="text-xl font-semibold">Connection & verification</h2><p>Check configuration without sending a broker request. Configured does not mean the current feed has been verified.</p><button className="scanner-primary" disabled={busy} onClick={check}>{busy?'Checking…':'Check server configuration'}</button>{error&&<p role="alert">{error}</p>}{health&&<dl className="grid gap-3 text-sm"><div><dt>Angel One credentials</dt><dd>{health.configured?'Configured on the server; values stay private':'Incomplete server configuration'}</dd></div><div><dt>Session</dt><dd>{health.session.replaceAll('_',' ')}</dd></div><div><dt>Calendar</dt><dd>{health.calendarVerified?`${health.calendarYear} reviewed calendar`:'Unverified year — new entries blocked'}</dd></div></dl>}
+ <div className="rounded-xl border border-amber-700 p-4 text-sm"><strong>Verification boundaries</strong><p className="mt-2">Each review checks returned instrument identity, provider metadata, candle quality and timestamp age. A current status describes those checks, not strategy success or guaranteed execution. Independent NSE contract comparison and broker-terminal reconciliation must be evidenced separately.</p></div>
+ <p className="text-sm">Use a one-share review or a selected option refresh to check the actual feed. The review shows exchange time, receipt time, last trade where applicable, completed candle time, master fetch time and hash. Missing, stale, mismatched or paused data blocks saving.</p>
+ <div className="flex flex-wrap gap-3"><Link className="scanner-primary" href="/market">Open market radar</Link><Link className="scanner-primary" href="/market/options">Review CE / PE</Link></div>
+ <p className="text-xs">Scans are foreground only. CE/PE refresh is manual. Existing journals are local to this browser and origin; export before switching devices. No credentials are accepted on this screen.</p></section>;
+}

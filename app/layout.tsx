@@ -1,6 +1,7 @@
 import PWARegister from '@/components/PWARegister';
 import type { Metadata } from 'next';
 import './globals.css';
+import './niftydesk.css';
 import AppShell from '@/components/AppShell';
 
 export const metadata: Metadata = {

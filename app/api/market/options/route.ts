@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readIndexOptions } from "@/lib/indexOptionFeed";
+import { readIndexOptions, OptionDataQualityError } from "@/lib/indexOptionFeed";
 import { AngelRequestError } from "@/lib/angelErrors";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: known
+        error: known || e instanceof OptionDataQualityError
           ? e.message
           : "Options data unavailable or the contract changed. Refresh the list; no prices were guessed.",
         retryAfterMs: known ? e.retryAfterMs : 0,
