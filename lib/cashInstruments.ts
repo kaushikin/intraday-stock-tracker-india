@@ -2,6 +2,8 @@ import { downloadMaster } from "./masterDownload";
 import type { MasterProvenance } from "./masterProvenance";
 import { INSTRUMENTS } from "./instruments";
 import { istDateKey } from "./marketHours";
+import { compareNseCash, getNseCashFile } from "./nseCashFile";
+import { INDEX_IDENTITIES } from "./quoteIdentity";
 
 export type CashInstrument = {
   symbol: string;
@@ -68,6 +70,7 @@ export function parseCashMaster(
   for (const symbol of ["NIFTY", "BANKNIFTY"]) {
     result[symbol] = {
       ...INSTRUMENTS[symbol],
+      ...INDEX_IDENTITIES[symbol as keyof typeof INDEX_IDENTITIES],
       exchange: "NSE",
       tickSize: 0,
       asOf: date,
@@ -76,7 +79,7 @@ export function parseCashMaster(
   return result;
 }
 
-export async function getCashInstruments(): Promise<
+async function getCashProviderInstruments(): Promise<
   Record<string, CashInstrument>
 > {
   const date = istDateKey();
@@ -97,4 +100,10 @@ export async function getCashInstruments(): Promise<
   } finally {
     if (pending?.promise === promise) pending = undefined;
   }
+}
+
+export async function getCashInstruments(): Promise<Record<string, CashInstrument>> {
+  // Re-check NSE on its bounded cache; never keep yesterday's exchange proof in the daily provider cache.
+  const [values, file] = await Promise.all([getCashProviderInstruments(), getNseCashFile().catch(() => undefined)]);
+  return Object.fromEntries(Object.entries(values).map(([symbol, c]) => [symbol, compareNseCash(c, file)]));
 }

@@ -115,7 +115,7 @@ export default function ReviewDataStatus({
       <p className="mt-2">
         Master:{" "}
         {master
-          ? `fetched ${stamp(master.fetchedAt)} · ${master.exchangeVerified ? "exchange checked" : "provider only; exchange comparison pending"}`
+          ? `fetched ${stamp(master.fetchedAt)} · ${master.instrumentKind === "INDEX" ? "index reference; cash-security comparison not applicable" : master.exchangeVerified ? master.cash ? "NSE cash verified" : "exchange checked" : "provider only; exchange comparison pending"}`
           : "Missing provenance"}
       </p>
       {master && (
@@ -129,6 +129,7 @@ export default function ReviewDataStatus({
           <p>SHA-256: {master.contentHash}</p>
           <p>{master.verification}</p>
           {master.exchange && <p>NSE file: {master.exchange.reportDate} · fetched {stamp(master.exchange.fetchedAt)} · SHA-256: {master.exchange.contentHash}</p>}
+          {master.cash && <div><p>NSE cash file: {master.cash.reportDate} · fetched {stamp(master.cash.fetchedAt)} · SHA-256: {master.cash.contentHash}</p><p>Series: {master.cash.series} · lot: {master.cash.lotSize} · NSE ISIN: {master.cash.isin}</p><a className="underline" href={master.cash.source}>Official NSE cash source file</a></div>}
         </details>
       )}
       <p className="mt-2 text-amber-100">

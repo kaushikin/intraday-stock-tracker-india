@@ -46,7 +46,7 @@ export default function LiveFeedValidation() {
       feedTime={sample.quotes[s]?.exchangeTime} receivedAt={sample.quotes[s]?.lastUpdated} tradeTime={s === "NIFTY" ? undefined : sample.quotes[s]?.tradeTime || ""}
       candleTime={sample.candles[s]?.at(-1)?.time} completedAt={sample.checkedAt} master={sample.quotes[s]?.master}
       problem={paused ? "Paused reference. Recheck data." : checks.find(c => c.problem && (c.label.startsWith(s) || c.label === "Completed request" || c.label === "Regular market session"))?.problem} />)}</>}
-    <p className="text-xs text-slate-400">A recent server receipt cannot make an old exchange quote current. Ages update every second; no automatic broker requests. Cash identity is checked against the provider master; independent NSE contract-file checks apply to options. A passed feed check is not an entry signal.</p>
+    <p className="text-xs text-slate-400">A recent server receipt cannot make an old exchange quote current. Ages update every second; no automatic broker requests. Cash shares require an exact NSE security-file match. Index feed tokens are checked separately against Angel identities; they are not cash securities. Independent NSE contract-file checks apply to options. A passed feed check is not an entry signal.</p>
     <Link className="text-teal-200 underline" href="/market/options">Validate a selected CE / PE contract on the options desk →</Link>
   </section>;
 }

@@ -9,6 +9,7 @@ import { timestampProblem } from "./strictTime";
 import { intradayWindow } from "./intradaySession";
 import { completedSession } from "./swingCalendar";
 import type { OutcomeRecord } from "./outcomeJournal";
+import { nseCashProblem } from "./nseCashEvidence";
 
 export type CashFeedSample = {
   symbol: string; checkedAt: string; quotes: Record<string, PriceData>;
@@ -57,6 +58,7 @@ export function cashFeedChecks(sample: CashFeedSample, now = new Date()) {
     const identity = q?.exchange !== "NSE" || !/^\d+$/.test(q?.token || "") ||
       q?.tradingSymbol !== (id?.tradingSymbol || symbol + "-EQ") || (id && q?.token !== id.token);
     rows.push({ label: symbol + " quote identity", problem: identity ? "Quote exchange/token/trading symbol mismatch or missing." : null });
+    if (!id) rows.push({ label: symbol + " NSE cash verification", problem: nseCashProblem(q, now) });
     rows.push({ label: symbol + " quote age & master", problem: cashDataProblem(q, now) || (q?.instrumentAsOf !== istDateKey(now) ? "Provider instrument date is not current." : null) });
     rows.push({ label: symbol + " candle continuity", problem: candleProblem(sample.candles[symbol] || [], now, 300) });
   }

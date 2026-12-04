@@ -10,6 +10,8 @@ export type MasterProvenance = {
   exchangeVerified: boolean;
   verification: string;
   exchange?: NseContractEvidence;
+  instrumentKind?: "CASH" | "INDEX";
+  cash?: import("./nseCashEvidence").NseCashEvidence;
 };
 export function masterProblem(
   m: MasterProvenance | undefined,

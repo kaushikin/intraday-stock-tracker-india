@@ -16,6 +16,7 @@ const setup = {
   close: 199.8,
 };
 const quote = {
+  exchange: 'NSE', token: '3045', tradingSymbol: 'SBIN-EQ',
   price: 200,
   bid: 199.99,
   ask: 200,
@@ -23,7 +24,7 @@ const quote = {
   change: 0,
   tickSize: 0.01,
   instrumentAsOf: "2026-12-01",
-  master: require("./data-provenance-fixture.cjs").master(now.toISOString()),
+  master: require("./data-provenance-fixture.cjs").cashMaster(now.toISOString()),
   exchangeTime: now.toISOString(),
   lastUpdated: now.toISOString(),
 };

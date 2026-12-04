@@ -17,6 +17,7 @@ function bars(price = 200) {
   return result.slice(-306);
 }
 const quote = {
+  exchange: 'NSE', token: '3045', tradingSymbol: 'SBIN-EQ',
   price: 200,
   change: 0,
   ask: 200,
@@ -24,7 +25,7 @@ const quote = {
   askQuantity: 100,
   tickSize: 0.01,
   instrumentAsOf: "2026-11-20",
-  master: require("./data-provenance-fixture.cjs").master(now.toISOString()),
+  master: require("./data-provenance-fixture.cjs").cashMaster(now.toISOString()),
   exchangeTime: now.toISOString(),
   lastUpdated: now.toISOString(),
 };

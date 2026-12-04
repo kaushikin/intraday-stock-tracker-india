@@ -9,7 +9,8 @@ const live=require('../lib/liveFeedValidation.ts'), f=require('./scanner-fixture
 const Component=require('../components/LiveFeedValidation.tsx').default;
 const RealDate=Date;let clock=+f.now;
 global.Date=class extends RealDate{constructor(...a){super(...(a.length?a:[clock]));}static now(){return clock;}};
-const sample=()=>({symbol:'RELIANCE',checkedAt:new Date().toISOString(),errors:[],candles:{RELIANCE:f.setupBars(),NIFTY:f.setupBars()},quotes:{RELIANCE:{...f.quote,exchange:'NSE',token:'2885',tradingSymbol:'RELIANCE-EQ'},NIFTY:{...f.quote,exchange:'NSE',token:'99926000',tradingSymbol:'Nifty 50'}}});
+const provenance=require('./data-provenance-fixture.cjs');
+const sample=()=>({symbol:'RELIANCE',checkedAt:new Date().toISOString(),errors:[],candles:{RELIANCE:f.setupBars(),NIFTY:f.setupBars()},quotes:{RELIANCE:{...f.quote,exchange:'NSE',token:'2885',tradingSymbol:'RELIANCE-EQ',master:provenance.cashMaster(new Date().toISOString(),'2885','RELIANCE-EQ',f.quote.tickSize)},NIFTY:{...f.quote,exchange:'NSE',token:'99926000',tradingSymbol:'Nifty 50',master:provenance.indexMaster(new Date().toISOString())}}});
 test('visible live evidence ages into WAIT, errors clear the previous pass, cooldown prevents a request, journals remain untouched',async t=>{
  const original=live.loadCashFeedSample;let calls=0;
  live.loadCashFeedSample=async()=>{calls++;return sample();};
@@ -20,6 +21,9 @@ test('visible live evidence ages into WAIT, errors clear the previous pass, cool
  assert.equal(calls,0);assert.match(el.textContent,/NOT CHECKED/);
  const button=()=>el.querySelector('button');
  await act(async()=>Simulate.click(button()));assert.equal(calls,1);assert.match(el.textContent,/LIVE SAMPLE PASSED/);
+ assert.match(el.textContent,/RELIANCE NSE cash verification: Passed/);
+ assert.match(el.textContent,/NSE cash verified/);
+ assert.match(el.textContent,/index reference; cash-security comparison not applicable/);
  clock+=31000;await act(async()=>new Promise(r=>setTimeout(r,1100)));
  assert.match(el.textContent,/DATA CHECK FAILED/);assert.match(el.textContent,/31s ago/);assert.equal(calls,1);
  live.loadCashFeedSample=async()=>{calls++;throw new live.FeedCheckError('Provider cooldown',90000);};

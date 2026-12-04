@@ -22,6 +22,7 @@ function sessionEndMinutes(day: string, asset: CandleAsset) {
 export { exchangeTimestamp } from "./strictTime";
 import { exchangeTimestamp, timestampProblem } from "./strictTime";
 import { adjacentSession } from "./tradingCalendar";
+import { nseCashProblem } from "./nseCashEvidence";
 
 export type CandleQuality = {
   bars: CandleData[];
@@ -162,7 +163,9 @@ export function quoteProblem(
   if (quote.qualityErrors?.length) return quote.qualityErrors.join(" ");
   return (
     timestampProblem(quote.exchangeTime, "Exchange quote", now) ||
-    timestampProblem(quote.lastUpdated, "Server receipt", now)
+    timestampProblem(quote.lastUpdated, "Server receipt", now) ||
+    (quote.master?.instrumentKind === "CASH" || (quote.exchange === "NSE" && typeof quote.tradingSymbol === "string" && quote.tradingSymbol.endsWith("-EQ"))
+      ? nseCashProblem(quote, now) : null)
   );
 }
 export function brokerCandles(raw: unknown): CandleData[] {
