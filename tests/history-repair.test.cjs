@@ -27,8 +27,7 @@ test('targeted repairs restore real missing candles with unchanged original valu
 });
 test('empty repairs never manufacture candles and conflicting overlaps fail closed',async t=>{
   freeze(t);const all=f.bars(),base=all.filter((_,i)=>i!==10);
-  let n=0;const bars=await h.fetchResearchCandles('NSE','99926000',new AbortController().signal,f.now,async()=>payload(++n===1?base:[]));
-  assert.equal(bars.length,q.validateCandles(base,f.now).bars.length);assert.match(q.candleProblem(bars,f.now,300),/missing bars/);
+  let n=0;await assert.rejects(h.fetchResearchCandles('NSE','99926000',new AbortController().signal,f.now,async()=>payload(++n===1?base:[])),e=>{assert.equal(e.validBars.length,q.validateCandles(base,f.now).bars.length);return /missing bars/.test(e.message);});
   n=0;await assert.rejects(()=>h.fetchResearchCandles('NSE','99926000',new AbortController().signal,f.now,async()=>payload(++n===1?base:[{...all[9],volume:9},all[10]])),/Conflicting duplicate/);
 });
 test('repair ranges respect verified weekends and are capped at two requests',()=>{

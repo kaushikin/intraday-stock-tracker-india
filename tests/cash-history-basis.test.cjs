@@ -35,8 +35,8 @@ test('post-bonus intraday request preserves every provider value; generic mixed-
 });
 test('post-action repairs preserve missing-bar, duplicate, boundary and throttle failures',async t=>{
  freeze(t);const all=bars(),base=all.filter((_,i)=>i!==10);let calls=0;
- const result=await h.fetchResearchCandles('NSE','13538',signal(),now,async()=>payload(++calls===1?base:[]),floor);
- assert.match(q.candleProblem(result,new RealDate('2026-12-04T15:15:05+05:30'),300),/missing bars/);
+ await assert.rejects(h.fetchResearchCandles('NSE','13538',signal(),now,async()=>payload(++calls===1?base:[]),floor),e=>{assert.equal(e.validBars.length,base.length);return /missing bars/.test(e.message);});
+ assert.match(q.candleProblem(base,now,300),/missing bars/);
  for(const repair of [[pre()],[{...all[9],volume:9},all[10]]]){calls=0;await assert.rejects(h.fetchResearchCandles('NSE','13538',signal(),now,async()=>payload(++calls===1?base:repair),floor),/pre-action|Conflicting duplicate/);}
  calls=0;await assert.rejects(h.fetchResearchCandles('NSE','13538',signal(),now,async()=>{if(++calls===1)return payload(base);throw Error('Rate limited')},floor),/Rate limited/);assert.equal(calls,2);
 });

@@ -4,7 +4,7 @@ import type { CandleData } from "@/contexts/AppContext";
 import { getAngelCandleData } from "./angel";
 import { getISTMinutes, istDateKey, isTradingDayIST } from "./marketHours";
 import { adjacentSession } from "./tradingCalendar";
-import { BAR_MS, brokerCandles, candleProblem, candleRange, validateCandles, researchEndMinutes, type CandleAsset } from "./marketDataQuality";
+import { BAR_MS, brokerCandles, candleProblem, candleContinuityProblem, candleRange, validateCandles, researchEndMinutes, type CandleAsset } from "./marketDataQuality";
 import { exchangeTimestamp } from "./strictTime";
 
 export class CandleHistoryError extends Error {
@@ -77,6 +77,8 @@ export async function fetchResearchCandles(
     // checks duplicates against the original response before accepting any repair.
     bars = validate([...bars, ...incoming]);
   }
+  const unresolved = candleContinuityProblem(bars, asset);
+  if (unresolved) throw new CandleHistoryError(unresolved, bars);
   return bars;
 }
 

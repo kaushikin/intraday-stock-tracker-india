@@ -129,6 +129,8 @@ export function candleProblem(
     return `Need ${minimum} completed bars for indicator warm-up (${q.bars.length} available).`;
   const bars = q.bars,
     latest = bars[bars.length - 1];
+  const continuity = candleContinuityProblem(bars, asset);
+  if (continuity) return continuity;
   if (istDateKey(new Date(latest.time)) !== istDateKey(now))
     return "Candle data belongs to an earlier session.";
   if (
@@ -136,6 +138,10 @@ export function candleProblem(
     BAR_MS + BAR_PUBLICATION_GRACE_MS
   )
     return "Latest completed candle is stale.";
+  return null;
+}
+// Independent of quote/session age, so a weekend does not conceal a real hole.
+export function candleContinuityProblem(bars: CandleData[], asset: CandleAsset = "cash"): string | null {
   // Check all supplied indicator history, including overnight and holiday transitions.
   for (let i = 1; i < bars.length; i++) {
     const prev = new Date(bars[i - 1].time);

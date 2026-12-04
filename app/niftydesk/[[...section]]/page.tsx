@@ -5,6 +5,7 @@ import IndexOptionsWorkspace from '@/components/IndexOptionsWorkspace';
 import OutcomeJournal from '@/components/OutcomeJournal';
 import SwingPage from '@/app/market/swing/page';
 import NiftydeskHealth from '@/components/NiftydeskHealth';
+import PersonalStocks from '@/components/PersonalStocks';
 export const metadata: Metadata={title:'Niftydesk · Private paper workspace',description:'Your private Angel One market review and paper outcome workspace.'};
 export default function NiftydeskPage({params}:{params:{section?:string[]}}){
  const path=params.section?.join('/')||'';
@@ -15,6 +16,7 @@ export default function NiftydeskPage({params}:{params:{section?:string[]}}){
   case 'options':return <IndexOptionsWorkspace/>;
   case 'journal':return <OutcomeJournal/>;
   case 'health':return <NiftydeskHealth/>;
+  case 'personal':return <PersonalStocks/>;
   case 'guide':return <section className="scanner-card"><h2 className="text-xl font-semibold">Your daily playbook</h2><ol className="nd-playbook">{[
    ['Check your account and live feed','Start with the ₹10,000 paper account dashboard. Trade risk is at most ₹100, daily loss ₹200, monthly loss ₹1,000 and combined open risk ₹100. Open Data health → Validate live feed now. Inspect actual exchange ages, candle continuity and identity. A closed market or stale feed means WAIT.'],
    ['Choose your mode','Morning: 09:45–11:15 IST. Afternoon paper: 13:00–14:45. CE/PE: 09:45–14:45. Swing uses completed daily candles. These are research windows, not profit guarantees.'],

@@ -5,15 +5,16 @@ import { getCashInstruments } from "@/lib/cashInstruments";
 import { completedSession, moveDay } from "@/lib/swingCalendar";
 import { cashHistoryBasis } from "@/lib/cashHistoryBasis";
 import {
-  normalizeDaily,
+  normalizeDailyWithEvidence,
   dailyProblem,
   type DailyBar,
 } from "@/lib/swingStrategy";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-const cache = new Map<string, { expires: number; bars: DailyBar[] }>();
-const pending = new Map<string, Promise<DailyBar[]>>();
+type DailyHistory = { bars: DailyBar[]; excludedSessions: string[] };
+const cache = new Map<string, { expires: number; history: DailyHistory }>();
+const pending = new Map<string, Promise<DailyHistory>>();
 export async function POST(req: NextRequest) {
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(45000)]);
   try {
@@ -40,6 +41,7 @@ export async function POST(req: NextRequest) {
       errors: { symbol: string; error: string }[] = [],
       ticks: Record<string, number> = {};
     const historyBasis: Record<string, NonNullable<ReturnType<typeof cashHistoryBasis>>> = {};
+    const excludedSessions: Record<string, string[]> = {};
     for (const [key, value] of cache)
       if (value.expires <= Date.now()) cache.delete(key);
     for (const symbol of new Set<string>(body.symbols)) {
@@ -56,7 +58,7 @@ export async function POST(req: NextRequest) {
         const basis = cashHistoryBasis(instrument, firstDay, now);
         if (basis) historyBasis[symbol] = basis;
         const key = `${instrument.token}:${basis?.notBefore || "full"}:${day}`;
-        let value = cache.get(key)?.bars;
+        let value = cache.get(key)?.history;
         if (!value) {
           let job = pending.get(key);
           if (!job) {
@@ -71,12 +73,12 @@ export async function POST(req: NextRequest) {
                 },
                 signal,
               );
-              const bars = normalizeDaily(response.data, now);
-              if (basis && bars.some(b => b.day < basis.notBefore)) throw new Error("Provider returned pre-action daily candles outside the requested post-bonus history.");
+              const history = normalizeDailyWithEvidence(response.data, now), { bars } = history;
+              if (basis && (bars.some(b => b.day < basis.notBefore) || history.excludedSessions.some(day => day < basis.notBefore))) throw new Error("Provider returned pre-action daily candles outside the requested post-bonus history.");
               const issue = dailyProblem(bars, now);
               if (issue) throw new Error(basis ? `${instrument.symbol}: verified ${basis.description} on ${basis.exDate}; post-bonus history only. ${issue}` : issue);
-              cache.set(key, { expires: Date.now() + 15 * 60000, bars });
-              return bars;
+              cache.set(key, { expires: Date.now() + 15 * 60000, history });
+              return history;
             })();
             pending.set(key, job);
             void job.then(
@@ -86,7 +88,8 @@ export async function POST(req: NextRequest) {
           }
           value = await job;
         }
-        candles[symbol] = value;
+        candles[symbol] = value.bars;
+        excludedSessions[symbol] = value.excludedSessions;
       } catch (e) {
         candles[symbol] = [];
         errors.push({
@@ -102,6 +105,8 @@ export async function POST(req: NextRequest) {
       ticks,
       errors,
       historyBasis,
+      excludedSessions,
+      sessionPolicy: "Daily indicators use verified regular sessions. Reviewed special-session rows are validated then explicitly excluded; other invalid sessions remain errors.",
       checkedAt: new Date().toISOString(),
       adjustments:
         "Provider history: corporate actions must be verified against the broker chart before entry.",

@@ -12,6 +12,7 @@ import {
 import { getISTMinutes, isIndianMarketOpen, istDateKey } from "./marketHours";
 import { quoteProblem } from "./marketDataQuality";
 import { estimateDeliveryCharges } from "./deliveryCharges";
+import { calendarFor } from "./tradingCalendar";
 
 export const SWING_VERSION = "daily-pullback-delivery-v1";
 export const SWING_RULES = Object.freeze({
@@ -62,6 +63,9 @@ export type SwingResult = {
 };
 
 export function normalizeDaily(raw: unknown, now = new Date()): DailyBar[] {
+  return normalizeDailyWithEvidence(raw, now).bars;
+}
+export function normalizeDailyWithEvidence(raw: unknown, now = new Date()): { bars: DailyBar[]; excludedSessions: string[] } {
   if (!Array.isArray(raw)) throw new Error("Daily history is missing.");
   const expected = completedSession(now),
     days = new Set<string>();
@@ -82,8 +86,8 @@ export function normalizeDaily(raw: unknown, now = new Date()): DailyBar[] {
     const day = istDateKey(new Date(exchangeTimestamp(obj.time)!));
     // Old warm-up dates outside the verified calendar are not silently classified as sessions.
     if (day > expected) continue;
-    if (!sessionDay(day))
-      throw Error("Daily candle outside a verified regular session.");
+    if (!sessionDay(day) && !calendarFor(day)?.excludedSpecialSessions.includes(day))
+      throw Error(`Daily candle outside a verified regular session: ${day}.`);
     const values = [obj.open, obj.high, obj.low, obj.close, obj.volume].map(
       Number,
     );
@@ -123,7 +127,11 @@ export function normalizeDaily(raw: unknown, now = new Date()): DailyBar[] {
       volume,
     });
   }
-  return result.sort((a, b) => a.day.localeCompare(b.day));
+  const sorted = result.sort((a, b) => a.day.localeCompare(b.day));
+  // Validate OHLC, volume and duplicates before excluding a reviewed special
+  // session. No other weekend/holiday, malformed row or missing day is excused.
+  const excludedSessions = sorted.filter(b => calendarFor(b.day)?.excludedSpecialSessions.includes(b.day)).map(b => b.day);
+  return { bars: sorted.filter(b => !excludedSessions.includes(b.day)), excludedSessions };
 }
 export function dailyProblem(bars: DailyBar[], now = new Date()) {
   if (bars.length < SWING_RULES.history)
