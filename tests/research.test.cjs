@@ -537,16 +537,17 @@ test("news context rejects old, undated, future and duplicate headlines", () => 
 
 function strategyFixture() {
   const bars = [];
-  for (const day of ["16", "17", "18", "19"])
-    for (let i = 0; i < 75; i++)
+  for (const day of ["13", "16", "17", "18", "19"])
+    for (let i = 0; i < 72; i++)
       bars.push(
         candle(
           new Date(
             Date.parse(`2026-11-${day}T09:15:00+05:30`) + i * 300000,
           ).toISOString(),
-          180 + bars.length * 0.05,
+          177 + bars.length * 0.05,
         ),
       );
+  bars.splice(0, 60);
   for (let i = 0; i < 5; i++)
     bars.push(
       candle(

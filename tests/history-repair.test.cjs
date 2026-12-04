@@ -12,27 +12,40 @@ test('CE and PE premium gaps do not invoke corporate-action checks; cash and str
   bars[1].high=10;
   assert.match(q.validateCandles(bars,f.now,5,'option').errors.join(' '),/OHLC/);
 });
-test('option validation retains exact out-of-session diagnostics and never accepts closing markers as full bars',()=>{
+test('option validation follows dated 15:40 close and retains exact out-of-session diagnostics',()=>{
   const b={...f.premiumBars()[0],time:'2026-12-01T15:30:00+05:30'};
-  assert.match(q.validateCandles([b],f.now,5,'option').errors[0],/2026-12-01T10:00:00.000Z/);
+  assert.deepEqual(q.validateCandles([b],f.now,5,'option').errors,[]);
+  b.time='2026-12-01T15:40:00+05:30';
+  assert.match(q.validateCandles([b],f.now,5,'option').errors[0],/2026-12-01T10:10:00.000Z/);
 });
 test('targeted repairs restore real missing candles with unchanged original values',async t=>{
   freeze(t);const all=f.bars(),hole=all[10],base=all.filter(b=>b!==hole),calls=[];
   const bars=await h.fetchResearchCandles('NSE','99926000',new AbortController().signal,f.now,async p=>{calls.push(p);return payload(calls.length===1?base:[hole])});
-  assert.deepEqual(bars,all.map(b=>({...b,time:q.exchangeTimestamp(b.time)})));
+  assert.deepEqual(bars,q.validateCandles(all,f.now).bars);
   assert.equal(calls.length,2);assert.equal(calls[1].fromdate,h.angelTime(new RealDate(hole.time)));assert.equal(calls[1].todate,calls[1].fromdate);
   assert.equal(q.candleProblem(bars,f.now,300),null);
 });
 test('empty repairs never manufacture candles and conflicting overlaps fail closed',async t=>{
   freeze(t);const all=f.bars(),base=all.filter((_,i)=>i!==10);
   let n=0;const bars=await h.fetchResearchCandles('NSE','99926000',new AbortController().signal,f.now,async()=>payload(++n===1?base:[]));
-  assert.equal(bars.length,base.length);assert.match(q.candleProblem(bars,f.now,300),/missing bars/);
+  assert.equal(bars.length,q.validateCandles(base,f.now).bars.length);assert.match(q.candleProblem(bars,f.now,300),/missing bars/);
   n=0;await assert.rejects(()=>h.fetchResearchCandles('NSE','99926000',new AbortController().signal,f.now,async()=>payload(++n===1?base:[{...all[9],volume:9},all[10]])),/Conflicting duplicate/);
 });
 test('repair ranges respect verified weekends and are capped at two requests',()=>{
-  const all=f.bars();assert.deepEqual(h.missingCandleRanges(all,f.now),[]);
+  const all=q.validateCandles(f.bars(),f.now).bars;assert.deepEqual(h.missingCandleRanges(all,f.now),[]);
   assert.equal(h.missingCandleRanges(all.filter((_,i)=>![1,4,8].includes(i)),f.now).length,2);
   const withoutLast=all.slice(0,-1);assert.deepEqual(h.missingCandleRanges(withoutLast,f.now),[]);assert.equal(h.missingCandleRanges(withoutLast,new RealDate(+f.now+30_000)).at(-1).todate,h.angelTime(new RealDate(all.at(-1).time)));
+});
+test('CAS bars are explicitly excluded; real missing continuous bars still block and date boundaries are applied',()=>{
+  const all=[...f.bars(),{...f.bars()[0],time:'2026-12-01T15:25:00+05:30'}],clean=q.validateCandles(all,f.now);
+  assert.equal(clean.errors.length,0);assert.ok(clean.excludedOutsideResearch>0);
+  assert.equal(q.candleProblem(clean.bars,f.now,300),null);
+  assert.match(q.candleProblem(clean.bars.filter((_,i)=>i!==10),f.now,300),/missing bars/);
+  assert.equal(q.researchEndMinutes('2026-07-31'),930);
+  assert.equal(q.researchEndMinutes('2026-08-03'),915);
+  assert.equal(q.researchEndMinutes('2026-12-07'),930);
+  assert.equal(q.researchEndMinutes('2026-08-03','option'),940);
+  assert.equal(q.researchEndMinutes('2026-12-07','option'),945);
 });
 test('shared candle load survives one caller cancellation and reuses only valid completed history',async t=>{
   freeze(t);let calls=0,release,workerSignal;

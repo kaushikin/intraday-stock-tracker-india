@@ -4,7 +4,20 @@ import { getISTMinutes, istDateKey, isTradingDayIST } from "./marketHours";
 export const BAR_MS = 5 * 60_000;
 export const MAX_QUOTE_AGE_MS = 30_000;
 export const BAR_PUBLICATION_GRACE_MS = 30_000;
-export type CandleAsset = "cash" | "option";
+export type CandleAsset = "cash" | "option" | "legacy";
+// Dated NSE CAS rules. Cash/index indicators deliberately use the common
+// continuous window; auction bars are not interchangeable five-minute trades.
+// Sources: NSE CAS FAQ v3 (03-Sep-2026); SEBI 23843/2026 (15-Oct-2026).
+export function researchEndMinutes(day: string, asset: CandleAsset = "cash") {
+  if (asset === "legacy") return 930;
+  if (asset === "option") return day >= "2026-12-07" ? 945 : day >= "2026-08-03" ? 940 : 930;
+  return day >= "2026-08-03" && day < "2026-12-07" ? 915 : 930;
+}
+function sessionEndMinutes(day: string, asset: CandleAsset) {
+  if (asset === "legacy") return 930;
+  if (asset === "option") return researchEndMinutes(day, asset);
+  return day >= "2026-12-07" ? 940 : day >= "2026-08-03" ? 935 : 930;
+}
 
 export { exchangeTimestamp } from "./strictTime";
 import { exchangeTimestamp, timestampProblem } from "./strictTime";
@@ -14,6 +27,7 @@ export type CandleQuality = {
   bars: CandleData[];
   errors: string[];
   excludedForming: number;
+  excludedOutsideResearch: number;
 };
 export function validateCandles(
   raw: unknown,
@@ -29,6 +43,7 @@ export function validateCandles(
       bars: [],
       errors: ["Candle response is not an array."],
       excludedForming,
+      excludedOutsideResearch: 0,
     };
   for (const candle of raw) {
     const stamp = exchangeTimestamp(candle?.time);
@@ -42,7 +57,7 @@ export function validateCandles(
     if (
       !isTradingDayIST(date) ||
       minutes < 555 ||
-      minutes + intervalMinutes > 930 ||
+      minutes + intervalMinutes > sessionEndMinutes(istDateKey(date), asset) ||
       (minutes - 555) % intervalMinutes !== 0 ||
       date.getUTCSeconds() ||
       date.getUTCMilliseconds()
@@ -75,9 +90,13 @@ export function validateCandles(
       errors.add("Conflicting duplicate completed candle.");
     else byTime.set(time, value);
   }
-  const bars = [...byTime.entries()]
+  const valid = [...byTime.entries()]
     .sort(([a], [b]) => a - b)
     .map(([, c]) => c);
+  const bars = valid.filter(c => {
+    const date = new Date(c.time);
+    return getISTMinutes(date) + intervalMinutes <= researchEndMinutes(istDateKey(date), asset);
+  });
   for (let i = 1; i < bars.length; i++)
     // Option premium gaps are not corporate actions. All structural, clock,
     // session and continuity checks still apply to option history.
@@ -85,7 +104,7 @@ export function validateCandles(
       errors.add(
         "Unexplained price discontinuity; verify corporate actions before reviewing.",
       );
-  return { bars, errors: [...errors], excludedForming };
+  return { bars, errors: [...errors], excludedForming, excludedOutsideResearch: valid.length - bars.length };
 }
 // Compatibility callers fail closed; API consumers receive explicit errors via validateCandles.
 export function completedCandles(
@@ -120,7 +139,7 @@ export function candleProblem(
   for (let i = 1; i < bars.length; i++) {
     const prev = new Date(bars[i - 1].time);
     let expected = prev.getTime() + BAR_MS;
-    if (getISTMinutes(prev) === 925) {
+    if (getISTMinutes(prev) === researchEndMinutes(istDateKey(prev), asset) - 5) {
       try {
         expected = Date.parse(
           adjacentSession(istDateKey(prev), 1) + "T09:15:00+05:30",
@@ -158,22 +177,16 @@ export function brokerCandles(raw: unknown): CandleData[] {
     volume: r?.[5] == null ? NaN : Number(r[5]),
   }));
 }
-export function candleRange(now = new Date(), sessions = 7) {
+export function candleRange(now = new Date(), sessions = 7, asset: CandleAsset = "cash") {
   let day = istDateKey(now);
   if (!isTradingDayIST(now) || getISTMinutes(now) < 555)
     day = adjacentSession(day, -1);
   let from = day;
   for (let i = 1; i < sessions; i++) from = adjacentSession(from, -1);
+  const end = researchEndMinutes(day, asset), minute = day === istDateKey(now) ? Math.min(getISTMinutes(now), end) : end;
   return {
     fromdate: from + " 09:15",
-    todate:
-      day === istDateKey(now) && getISTMinutes(now) < 930
-        ? day +
-          " " +
-          String(Math.floor(getISTMinutes(now) / 60)).padStart(2, "0") +
-          ":" +
-          String(getISTMinutes(now) % 60).padStart(2, "0")
-        : day + " 15:30",
+    todate: day + " " + String(Math.floor(minute / 60)).padStart(2, "0") + ":" + String(minute % 60).padStart(2, "0"),
   };
 }
 

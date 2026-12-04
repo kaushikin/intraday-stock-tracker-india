@@ -164,7 +164,8 @@ function validSnapshot(snapshot: ComparisonSnapshot) {
     isIndianMarketOpen(captured) &&
     snapshot.stock.time === snapshot.index.time &&
     [snapshot.stock, snapshot.index].every(
-      (c) => completedCandles([c], captured).length === 1
+      // Historical comparison proofs retain their original regular-session rules.
+      (c) => completedCandles([c], captured, 5, "legacy").length === 1
     ) &&
     captured.getTime() - bar >= 300_000 &&
     captured.getTime() - bar < 630_000 &&

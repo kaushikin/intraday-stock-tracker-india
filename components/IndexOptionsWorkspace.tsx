@@ -355,6 +355,10 @@ export default function IndexOptionsWorkspace() {
               Expiry-day contracts are excluded from this first paper version.
               Uses your existing Angel connection.
             </p>
+            <p className="mt-2 text-xs text-slate-400">
+              Index indicators use continuous-session history and exclude the cash closing auction.
+              Option history uses the dated derivatives session hours. Missing regular bars still block review.
+            </p>
           </section>
           {snapshot && (
             <>

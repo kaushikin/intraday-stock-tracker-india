@@ -9,12 +9,12 @@ const bar = (time, price = 200) => ({
 });
 function bars(price = 200) {
   const result = [];
-  for (const day of ["16", "17", "18", "19", "20"]) {
+  for (const day of ["13", "16", "17", "18", "19", "20"]) {
     const start = Date.parse(`2026-11-${day}T09:15:00+05:30`);
-    for (let i = 0; i < (day === "20" ? 6 : 75); i++)
+    for (let i = 0; i < (day === "20" ? 6 : 72); i++)
       result.push(bar(start + i * 300000, price));
   }
-  return result;
+  return result.slice(-306);
 }
 const quote = {
   price: 200,

@@ -4,7 +4,7 @@ import type { CandleData } from "@/contexts/AppContext";
 import { getAngelCandleData } from "./angel";
 import { getISTMinutes, istDateKey, isTradingDayIST } from "./marketHours";
 import { adjacentSession } from "./tradingCalendar";
-import { BAR_MS, brokerCandles, candleProblem, candleRange, validateCandles, type CandleAsset } from "./marketDataQuality";
+import { BAR_MS, brokerCandles, candleProblem, candleRange, validateCandles, researchEndMinutes, type CandleAsset } from "./marketDataQuality";
 
 export class CandleHistoryError extends Error {
   constructor(message: string, public validBars: CandleData[] = []) { super(message); }
@@ -12,24 +12,25 @@ export class CandleHistoryError extends Error {
 export function angelTime(d: Date) {
   return new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 16).replace("T", " ");
 }
-function nextBar(time: number) {
+function nextBar(time: number, asset: CandleAsset) {
   const d = new Date(time);
-  return getISTMinutes(d) === 925
+  return getISTMinutes(d) === researchEndMinutes(istDateKey(d), asset) - 5
     ? Date.parse(adjacentSession(istDateKey(d), 1) + "T09:15:00+05:30")
     : time + BAR_MS;
 }
 // Return at most two bounded same-session ranges. Remaining holes stay blocked.
-export function missingCandleRanges(bars: CandleData[], now: Date) {
+export function missingCandleRanges(bars: CandleData[], now: Date, asset: CandleAsset = "cash") {
   if (!bars.length) return [];
   const actual = new Set(bars.map(b => Date.parse(b.time)));
   let end = Date.parse(bars.at(-1)!.time);
   if (isTradingDayIST(now) && getISTMinutes(now) >= 560) {
-    const last = Date.parse(istDateKey(now) + "T15:25:00+05:30");
+    const endMinutes = researchEndMinutes(istDateKey(now), asset) - 5;
+    const last = Date.parse(istDateKey(now) + `T${Math.floor(endMinutes / 60)}:${String(endMinutes % 60).padStart(2,"0")}:00+05:30`);
     end = Math.max(end, Math.min(last, Math.floor((+now - 30_000) / BAR_MS) * BAR_MS - BAR_MS));
   }
   const ranges: { fromdate: string; todate: string }[] = [];
   let prior = -1;
-  for (let t = Date.parse(bars[0].time), n = 0; t <= end && n < 1200; t = nextBar(t), n++) {
+  for (let t = Date.parse(bars[0].time), n = 0; t <= end && n < 1200; t = nextBar(t, asset), n++) {
     if (actual.has(t)) { prior = -1; continue; }
     const at = angelTime(new Date(t));
     if (prior + BAR_MS === t && ranges.at(-1)!.fromdate.slice(0, 10) === at.slice(0, 10))
@@ -48,7 +49,7 @@ export async function fetchResearchCandles(
 ) {
   const asset: CandleAsset = exchange === "NFO" ? "option" : "cash";
   const params = { exchange, symboltoken: token, interval: "FIVE_MINUTE" as const };
-  const r = await read({ ...params, ...candleRange(now, exchange === "NFO" ? 2 : 7) }, signal);
+  const r = await read({ ...params, ...candleRange(now, exchange === "NFO" ? 2 : 7, asset) }, signal);
   const validate = (raw: CandleData[]) => {
     const q = validateCandles(raw, new Date(), 5, asset);
     if (q.errors.length) throw new CandleHistoryError(q.errors.join(" "), q.bars);
@@ -56,7 +57,7 @@ export async function fetchResearchCandles(
   };
   let bars = validate(brokerCandles(r.data));
   if (!bars.length) throw new CandleHistoryError("Angel returned no usable completed candles.");
-  const gaps = missingCandleRanges(bars, now);
+  const gaps = missingCandleRanges(bars, now, asset);
   for (const range of gaps) {
     signal.throwIfAborted();
     const repair = await read({ ...params, ...range }, signal);
