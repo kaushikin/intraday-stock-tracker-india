@@ -6,7 +6,7 @@ import { contractMatchKey, type NseContractEvidence } from "./nseContractEvidenc
 import { istDateKey } from "./marketHours";
 import { adjacentSession } from "./tradingCalendar";
 type Entry = Pick<IndexOption,"underlying"|"token"|"expiry"|"strike"|"kind"|"lotSize"|"tick"|"freezeUnits">;
-export type NseFile = { source: string; reportDate: string; fetchedAt: string; contentHash: string; entries: Map<string,Entry>; rawIndexRows?: Record<string,string>[] };
+export type NseFile = { source: string; reportDate: string; fetchedAt: string; contentHash: string; entries: Map<string,Entry> };
 function csvRow(line: string) {
   const cells: string[]=[];let value="",quoted=false;
   for(let i=0;i<line.length;i++) {
@@ -17,9 +17,9 @@ function csvRow(line: string) {
   if(quoted)throw Error("NSE contract CSV has an unterminated field.");
   cells.push(value.trim());return cells;
 }
-export function parseNseContracts(text: string, inspect?: (row: Record<string,string>)=>void) {
+export function parseNseContracts(text: string) {
   const lines=text.replace(/^\uFEFF/,"").trim().split(/\r?\n/), names=csvRow(lines.shift()||"");
-  const required=["FinInstrmId","FinInstrmNm","TckrSymb","XpryDt","StrkPric","OptnTp","PrtdToTrad","MinLot","NewBrdLotQty","BidIntrvl","MaxTradQty","DelFlg","TradgStsNrmlMkt","ElgbltyNrmlMkt"];
+  const required=["FinInstrmId","FinInstrmNm","TckrSymb","XpryDt","StrkPric","OptnTp","PrtdToTrad","AdmssnTp","MktTpAndId","MinLot","NewBrdLotQty","BidIntrvl","MaxTradQty","DelFlg","TradgStsNrmlMkt","ElgbltyNrmlMkt"];
   if(required.some(n=>names.filter(x=>x===n).length!==1))throw Error("NSE contract CSV schema changed or is incomplete.");
   const positions=Object.fromEntries(required.map(n=>[n,names.indexOf(n)]));
   const entries=new Map<string,Entry>();
@@ -27,8 +27,10 @@ export function parseNseContracts(text: string, inspect?: (row: Record<string,st
     if(!line.trim())continue;
     const cells=csvRow(line),v=(n:string)=>cells[positions[n]];
     if(v("FinInstrmNm")!=="OPTIDX" || !["NIFTY","BANKNIFTY"].includes(v("TckrSymb")))continue;
-    inspect?.(Object.fromEntries(required.map(n=>[n,v(n)])));
-    if(v("PrtdToTrad")!=="1"||v("DelFlg")!=="N"||v("TradgStsNrmlMkt")!=="2"||v("ElgbltyNrmlMkt")!=="1")continue;
+    // FAOP73928 PART-D Annexure 13 B17:D17 maps this misleading ISO tag
+    // to Reserved Identifier, not admission: Annexure 1 C34:C35 defines
+    // 0 = unreserved, 1 = reserved. Admission is the separate AdmssnTp.
+    if(v("PrtdToTrad")!=="0"||!["0","1"].includes(v("AdmssnTp"))||v("MktTpAndId")!=="1"||v("DelFlg")!=="N"||v("TradgStsNrmlMkt")!=="2"||v("ElgbltyNrmlMkt")!=="1")continue;
     const epoch=Number(v("XpryDt")),expiry=new Date(Date.UTC(1980,0,1)+epoch*1000);
     const c:Entry={ underlying:v("TckrSymb") as Entry["underlying"],token:v("FinInstrmId"),
       expiry:Number.isSafeInteger(epoch)&&epoch>0&&Number.isFinite(+expiry)?expiry.toISOString().slice(0,10):"",
@@ -57,9 +59,7 @@ export async function downloadNseContractFile(now=new Date(),fetcher=fetch):Prom
     if(compressed.length>8_000_000)throw Error("NSE contract response exceeds size limit.");
     const text=gunzipSync(compressed,{maxOutputLength:40_000_000}).toString("utf8");
     if(istDateKey()!==today)throw Error("NSE download crossed an IST day. Recheck.");
-    const rawIndexRows:Record<string,string>[]=[];
-    const entries=parseNseContracts(text,row=>rawIndexRows.push(row));
-    return {source,reportDate,fetchedAt:new Date().toISOString(),contentHash:createHash("sha256").update(compressed).digest("hex"),entries,rawIndexRows};
+    return {source,reportDate,fetchedAt:new Date().toISOString(),contentHash:createHash("sha256").update(compressed).digest("hex"),entries:parseNseContracts(text)};
   }
   throw Error("NSE has no current or preceding-session contract file available.");
 }
@@ -80,7 +80,7 @@ export function compareNseContract(c:IndexOption,file:NseFile):IndexOption {
   const match=file.entries.get(c.token),matched=!!match&&contractMatchKey(match)===contractMatchKey(c);
   const evidence:NseContractEvidence={source:file.source,reportDate:file.reportDate,fetchedAt:file.fetchedAt,contentHash:file.contentHash,matchKey:matched?contractMatchKey(c):""};
   return {...c,master:{...c.master,exchangeVerified:matched,exchange:evidence,verification:matched
-    ?`Exact token, underlying, expiry, strike, CE/PE, lot, tick and freeze match NSE's ${file.reportDate} contract file. Active regular-market flags checked. Latest published EOD file; not an execution guarantee.`
+    ?`Exact token, underlying, expiry, strike, CE/PE, lot, tick and freeze match NSE's ${file.reportDate} contract file. Unreserved, admitted, active regular-market flags checked. Latest published EOD file; not an execution guarantee.`
     :"Angel contract does not match an active contract in the latest NSE file. New plans are blocked."}};
 }
 export async function verifyNseContracts(contracts:IndexOption[]) {
