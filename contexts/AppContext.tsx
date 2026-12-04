@@ -24,6 +24,7 @@ import {
 } from "@/lib/feedStatus";
 import { PAPER_BOOK_KEY, parsePaperBook } from "@/lib/paperBook";
 import { tryBackgroundCandleFeed } from "@/lib/candleFeedLock";
+import { cashQuoteState } from "@/lib/cashQuoteState";
 
 export interface PriceData {
   master?: import("@/lib/masterProvenance").MasterProvenance;
@@ -33,6 +34,9 @@ export interface PriceData {
   tradingSymbol?: string;
   price: number;
   change: number;
+  changePercent?: number;
+  netChange?: number;
+  previousClose?: number;
   open?: number;
   high?: number;
   low?: number;
@@ -312,9 +316,9 @@ export function AppProvider({
         return;
       }
 
-      const returned = (Array.isArray(data.quotes) ? data.quotes : []).filter(
-        (q: any) => validSymbols.includes(q.symbol),
-      );
+      const candidates = Array.isArray(data.quotes) ? data.quotes : [];
+      const returned = candidates.filter((q: any) => q && validSymbols.includes(q.symbol) &&
+        candidates.filter((other: any) => other?.symbol === q.symbol).length === 1 && cashQuoteState(q));
       const failures = requestErrors(
         data,
         validSymbols,
@@ -333,23 +337,7 @@ export function AppProvider({
         });
 
         returned.forEach((quote: any) => {
-          updated[quote.symbol] = {
-            price: Number(quote.price || 0),
-            change: Number(quote.changePercent || 0),
-            open: Number(quote.open || 0),
-            high: Number(quote.high || 0),
-            low: Number(quote.low || 0),
-            close: Number(quote.close || 0),
-            lastUpdated: quote.lastUpdated,
-            exchangeTime: quote.exchangeTime,
-            tickSize: Number(quote.tickSize || 0),
-            instrumentAsOf: quote.instrumentAsOf,
-            tradeTime: quote.tradeTime,
-            bid: Number(quote.bid || 0),
-            ask: Number(quote.ask || 0),
-            askQuantity: Number(quote.askQuantity || 0),
-            bidQuantity: Number(quote.bidQuantity || 0),
-          };
+          updated[quote.symbol] = cashQuoteState(quote)!;
         });
 
         return updated;

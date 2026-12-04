@@ -686,7 +686,7 @@ export default function IntradayWorkspace({
           )}
           {progress && (
             <p role="status" className="mt-3 text-sm">
-              {progress.stage === "CANDLES" ? "Candle history" : "Fresh quotes"}
+              {progress.stage === "CANDLES" ? "Candle history" : "Quote requests checked"}
               : {progress.done} / {progress.total}
             </p>
           )}

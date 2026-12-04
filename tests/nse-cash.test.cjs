@@ -63,3 +63,20 @@ test('NSE refresh failures never reuse cached success; cooldown and IST-day expi
  clock+=60001;fail=false;await n.getNseCashFile();assert.equal(calls,3);
  clock=+new RealDate('2026-12-06T01:00:00+05:30');await n.getNseCashFile();assert.equal(calls,4);
 });
+test('blocked diagnostics preserve dummy, BE and call-auction exclusions and explain a dated rename without allowing aliases',()=>{
+ const cases=[
+  {symbol:'011NSETEST',token:'14747',code:'DUMMY',patch:{ISIN:'DUMMYSAN005'}},
+  {symbol:'TAKE',token:'14917',code:'BE_ONLY',patch:{ElgbltyNrmlMkt:'0'}},
+  {symbol:'DCMFINSERV',token:'4775',code:'CALL_AUCTION',patch:{ElgbltyNrmlMkt:'0',CallAuctnInd:'4'}},
+ ];
+ const rows=[row,...cases.map(c=>({...row,FinInstrmId:c.token,TckrSymb:c.symbol,...c.patch})),{...row,FinInstrmId:'14920',TckrSymb:'TAKE',SctySrs:'BE'}];
+ const f={...file(),...n.parseNseCashDetails(csv(rows))};
+ for(const c of cases){const i={...instrument(),symbol:c.symbol,token:c.token,tradingSymbol:c.symbol+'-EQ'};assert.equal(n.explainCashBlock(i,f,now).code,c.code);assert.equal(n.compareNseCash(i,f).provenance.exchangeVerified,false);}
+ const rename={...row,FinInstrmId:'359',TckrSymb:'RAJCC',ISIN:'INE294G01026'};
+ const rf={...file(),...n.parseNseCashDetails(csv([row,rename]))};
+ const old={...instrument(),token:'359',symbol:'ROML',tradingSymbol:'ROML-EQ'};const before=JSON.stringify(old);
+ const reason=n.explainCashBlock(old,rf,now);assert.equal(reason.code,'SYMBOL_TRANSITION');assert.equal(reason.effectiveDate,'2026-12-07');assert.match(reason.source,/CML77705/);
+ assert.match(n.explainCashBlock(old,rf,new Date('2026-12-07T10:00:00+05:30')).reason,/Provider pending/);
+ assert.equal(n.compareNseCash(old,rf).provenance.exchangeVerified,false);assert.equal(JSON.stringify(old),before);
+ assert.equal(n.compareNseCash({...old,symbol:'RAJCC',tradingSymbol:'RAJCC-EQ'},rf).provenance.exchangeVerified,true);
+});

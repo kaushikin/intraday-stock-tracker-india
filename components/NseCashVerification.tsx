@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 type Result = { source: string; reportDate: string; fetchedAt: string; sha256: string; providerShares: number; matched: number; unmatched: string[];
+  blocked?: { symbol: string; code: string; reason: string; source?: string }[];
   nifty50: { total: number; matched: number; members: { symbol: string; verified: boolean; problem: string | null }[] }; indexNote: string };
 export default function NseCashVerification() {
   const [result, setResult] = useState<Result | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
@@ -26,6 +27,7 @@ export default function NseCashVerification() {
       <p>NSE file date: {result.reportDate}. Metadata verification does not make stale prices current or permit entries while the market is closed.</p>
       <p>{result.indexNote}</p>
       {result.nifty50.members.filter(m => !m.verified).map(m => <p key={m.symbol} className="text-amber-200">{m.symbol}: {m.problem}</p>)}
+      {result.blocked && <details><summary>Why {result.blocked.length} instruments are blocked</summary><ul className="mt-2 space-y-3">{result.blocked.map(b => <li key={b.symbol}><strong>{b.symbol}</strong>: {b.reason}{b.source && <> <a className="underline" href={b.source}>NSE circular</a></>}</li>)}</ul></details>}
       <details><summary>Source and verification evidence</summary><a className="underline" href={result.source}>Official NSE cash security file</a><p>Retrieved: {new Date(result.fetchedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</p><p>SHA-256: {result.sha256}</p>{result.unmatched.length > 0 && <p>Unmatched or ineligible: {result.unmatched.join(", ")}</p>}</details>
     </div>}
   </section>;

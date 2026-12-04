@@ -380,6 +380,7 @@ test('provider state preserves the fixed study universe and clears failed quotes
           success: true,
           quotes: [
             {
+              ...f.quote,
               symbol: 'SBIN',
               price: 200,
               exchangeTime: f.quote.exchangeTime,

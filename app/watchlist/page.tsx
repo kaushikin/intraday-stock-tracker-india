@@ -33,7 +33,7 @@ export default function WatchlistPage() {
     <div className="space-y-8 pb-8">
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">Watchlist</h1>
-        <p className="text-zinc-500">Track live prices • Tap any stock to trade</p>
+        <p className="text-zinc-500">Angel One NSE snapshots · check exchange time and WAIT warnings</p>
       </div>
 
       {/* Add Stock Form */}
@@ -78,7 +78,7 @@ export default function WatchlistPage() {
       <div>
         <div className="flex items-center justify-between mb-4 px-1">
           <div className="text-sm text-zinc-400">YOUR WATCHLIST ({watchlist.length})</div>
-          <div className="text-xs text-emerald-400">Prices update live</div>
+          <div className="text-xs text-zinc-400">LTP from the last successful request</div>
         </div>
 
         {watchlist.length > 0 ? (
@@ -101,8 +101,8 @@ export default function WatchlistPage() {
       </div>
 
       <div className="text-center text-[10px] text-zinc-500 pt-4">
-        Prices are simulated for educational purposes.<br />
-        Connect real broker API in production.
+        Prices come from Angel One. Closed-market or stale prices are reference only.<br />
+        Trading records remain paper only. A recent server receipt does not make an old price current.
       </div>
 
       <TradeFormModal 
