@@ -7,6 +7,15 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 export async function GET(req: NextRequest) {
   const headers={"Cache-Control":"private, no-store"};
+  // Temporary authenticated download of the fixed public NSE format specification.
+  if(req.nextUrl.searchParams.get("spec")==="1"){
+    try{
+      const response=await fetch("https://nsearchives.nseindia.in/content/circulars/FAOP73928.zip",{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(12000)});
+      if(!response.ok)throw Error();
+      const bytes=await response.arrayBuffer();if(bytes.byteLength>4_000_000)throw Error();
+      return new NextResponse(bytes,{headers:{...headers,"Content-Type":"application/zip"}});
+    }catch{return NextResponse.json({error:"Public NSE format specification unavailable."},{status:503,headers});}
+  }
   const symbol=req.nextUrl.searchParams.get("symbol");
   if(symbol && !/^(NIFTY|BANKNIFTY)\d{2}[A-Z]{3}\d{2}\d+(CE|PE)$/.test(symbol))
     return NextResponse.json({verified:false,error:"Choose an exact listed index-option symbol."},{status:400,headers});
