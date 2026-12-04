@@ -163,7 +163,7 @@ export async function getAngelCandleData(
       cache: 'no-store',
       signal,
     },
-    'candles'
+    `${request.exchange} candles`
   );
   if (!Array.isArray(data?.data))
     throw new Error('Angel candles response contains no candle series.');

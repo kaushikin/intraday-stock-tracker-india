@@ -1,5 +1,6 @@
 import { exchangeTimestamp, timestampProblem } from "./strictTime";
 import { istDateKey } from "./marketHours";
+import type { NseContractEvidence } from "./nseContractEvidence";
 export type MasterProvenance = {
   fetchedAt: string;
   source: string;
@@ -8,6 +9,7 @@ export type MasterProvenance = {
   version?: string;
   exchangeVerified: boolean;
   verification: string;
+  exchange?: NseContractEvidence;
 };
 export function masterProblem(
   m: MasterProvenance | undefined,

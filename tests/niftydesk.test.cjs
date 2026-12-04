@@ -12,7 +12,7 @@ test('configuration endpoint reveals booleans only and never calls broker',async
 });
 test('Niftydesk and status endpoint remain protected by existing auth middleware',()=>{
  const {middleware}=require('../middleware.ts'),{NextRequest}=require('next/server'),old=process.env.APP_AUTH_TOKEN;process.env.APP_AUTH_TOKEN='test-private-cookie';
- try{for(const path of ['/niftydesk','/niftydesk/options','/niftydesk/journal','/api/niftydesk/status']){
+ try{for(const path of ['/niftydesk','/niftydesk/options','/niftydesk/journal','/api/niftydesk/status','/api/niftydesk/exchange-contracts']){
   const no=middleware(new NextRequest('https://app.test'+path));assert.equal(no.status,path.startsWith('/api/')?401:307);
   const yes=middleware(new NextRequest('https://app.test'+path,{headers:{cookie:'app_auth=test-private-cookie'}}));assert.equal(yes.status,200);
  }}finally{if(old===undefined)delete process.env.APP_AUTH_TOKEN;else process.env.APP_AUTH_TOKEN=old;}

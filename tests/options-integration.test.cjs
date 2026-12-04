@@ -3,6 +3,7 @@ const test = require("node:test"),
   assert = require("node:assert/strict"),
   f = require("./options-fixtures.cjs"),
   angel = require("../lib/angel.ts"),
+  nse = require("../lib/nseContractFile.ts"),
   opt = require("../lib/indexOptions.ts");
 const RealDate = Date;
 let clock = +f.now;
@@ -11,6 +12,7 @@ const init = (t, change = {}) => {
     fetch: global.fetch,
     market: angel.getAngelMarketData,
     candles: angel.getAngelCandleData,
+    verify: nse.verifyNseContracts,
   };
   global.Date = class extends RealDate {
     constructor(...a) {
@@ -21,6 +23,7 @@ const init = (t, change = {}) => {
     }
   };
   const calls = [];
+  nse.verifyNseContracts = async contracts => contracts.map(f.verified);
   global.fetch = async () => {
     calls.push("master");
     const raw = ["CE", "PE"].flatMap((k) => [
@@ -85,6 +88,7 @@ const init = (t, change = {}) => {
     global.fetch = original.fetch;
     angel.getAngelMarketData = original.market;
     angel.getAngelCandleData = original.candles;
+    nse.verifyNseContracts = original.verify;
     global.Date = RealDate;
   });
   delete require.cache[require.resolve("../lib/indexOptionFeed.ts")];
@@ -109,7 +113,7 @@ test("complete mocked flow fetches history before final independently timed spot
   ]);
   assert.equal(opt.assessOption(s, f.inputs, new Date()).ok, true);
   assert.match(s.selected.contract.master.contentHash, /^[a-f0-9]{64}$/);
-  assert.equal(s.selected.contract.master.exchangeVerified, false);
+  assert.equal(s.selected.contract.master.exchangeVerified, true);
   assert.equal(s.spotQuote.tradeTime, undefined);
   assert.equal(s.spotQuote.tradingSymbol, "Nifty 50");
 });

@@ -1,5 +1,6 @@
 import { realDate, timestampProblem } from "./strictTime";
 import { masterProblem, type MasterProvenance } from "./masterProvenance";
+import { nseContractProblem } from "./nseContractEvidence";
 import { exactQuote, spotProblem, type SpotQuote } from "./quoteIdentity";
 import type { CandleData } from "@/contexts/AppContext";
 import {
@@ -538,6 +539,7 @@ export function optionDataProblem(s: OptionsSnapshot, now: Date) {
   const c = s.selected;
   return (
     masterProblem(c.contract.master, now) ||
+    nseContractProblem(c.contract, now) ||
     optionQuoteIssue(c.quote, now) ||
     validateCandles(c.candles, now, 5, "option").errors[0] ||
     candleProblem(c.candles, now, 20, "option")
@@ -559,6 +561,8 @@ export function assessOption(s: OptionsSnapshot, p: OptionInputs, now: Date) {
   if (underlyingIssue) reasons.push(underlyingIssue);
   const masterIssue = masterProblem(c.master, now);
   if (masterIssue) reasons.push(masterIssue);
+  const exchangeIssue = nseContractProblem(c, now);
+  if (exchangeIssue) reasons.push(exchangeIssue);
   if (!optionsWindow(now))
     reasons.push(
       "Paper review window is 09:45–14:45 IST on verified regular sessions.",

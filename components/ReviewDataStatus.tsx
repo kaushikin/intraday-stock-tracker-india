@@ -128,6 +128,7 @@ export default function ReviewDataStatus({
           </p>
           <p>SHA-256: {master.contentHash}</p>
           <p>{master.verification}</p>
+          {master.exchange && <p>NSE file: {master.exchange.reportDate} · fetched {stamp(master.exchange.fetchedAt)} · SHA-256: {master.exchange.contentHash}</p>}
         </details>
       )}
       <p className="mt-2 text-amber-100">

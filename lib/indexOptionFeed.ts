@@ -8,6 +8,7 @@ import {
 // Server-only option reads. Exact contracts are resolved from today's master, not client tokens.
 import { getAngelMarketData } from "./angel";
 import { CandleHistoryError, readResearchCandles } from "./researchCandles";
+import { verifyNseContracts } from "./nseContractFile";
 import { INSTRUMENTS } from "./instruments";
 import { istDateKey } from "./marketHours";
 import {
@@ -94,7 +95,7 @@ export async function readIndexOptions(
   const spot = spotQuote.price,
     today = istDateKey(),
     near = nearbyOptions(contracts, index, spot, today, expiry);
-  const selected = symbol
+  let selected = symbol
     ? contracts.find(
         (c) =>
           c.symbol === symbol &&
@@ -105,6 +106,9 @@ export async function readIndexOptions(
     : undefined;
   if (symbol && !selected)
     throw Error("Selected contract no longer matches the current list.");
+  const verified = await verifyNseContracts([...near.contracts, ...(selected && !near.contracts.some(c=>c.token===selected!.token) ? [selected] : [])]);
+  near.contracts = near.contracts.map(c => verified.find(v=>v.token===c.token)!);
+  if (selected) selected = verified.find(c=>c.token===selected!.token)!;
   const indexBars = await bars("NSE", instrument.token, signal);
   const requested = [...near.contracts];
   if (selected && !requested.some((c) => c.token === selected.token))

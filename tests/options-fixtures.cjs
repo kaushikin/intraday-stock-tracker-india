@@ -32,7 +32,12 @@ const premiumBars = () =>
     close: 98 + i * 0.05,
     volume: 100,
   }));
-const contract = (kind = "CE", underlying = "NIFTY") => ({
+const verified = c => ({...c,master:{...c.master,exchangeVerified:true,exchange:{
+  source:'https://nsearchives.nseindia.in/content/fo/NSE_FO_contract_02122026.csv.gz',
+  reportDate:'2026-12-02',fetchedAt:now.toISOString(),contentHash:'b'.repeat(64),
+  matchKey:require('../lib/nseContractEvidence.ts').contractMatchKey(c),
+},verification:'Synthetic NSE match fixture, not live evidence.'}});
+const contract = (kind = "CE", underlying = "NIFTY") => verified({
   underlying,
   kind,
   symbol:
@@ -100,6 +105,7 @@ const masterRow = (kind = "CE") => ({
   freeze_qty: "1801",
 });
 module.exports = {
+  verified,
   now,
   bars,
   premiumBars,
