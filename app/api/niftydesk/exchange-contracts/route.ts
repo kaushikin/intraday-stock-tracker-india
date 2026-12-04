@@ -24,6 +24,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({fileAvailable:true,source:file.source,reportDate:file.reportDate,fetchedAt:file.fetchedAt,sha256:file.contentHash,activeIndexOptions:file.entries.size,counts,
       ...(checked?{verified:!problem,problem:problem||null,contract:checked,
         comparison:{byToken:file.entries.get(checked.token)||null,
+          rawToken:file.rawIndexRows?.find(e=>e.FinInstrmId===checked.token)||null,
+          rawStrike:file.rawIndexRows?.filter(e=>e.TckrSymb===checked.underlying&&Number(e.StrkPric)/100===checked.strike&&e.OptnTp===checked.kind).slice(0,5)||[],
           byIdentity:[...file.entries.values()].filter(e=>e.underlying===checked.underlying&&e.expiry===checked.expiry&&e.strike===checked.strike&&e.kind===checked.kind).slice(0,2),
           sameStrike:[...file.entries.values()].filter(e=>e.underlying===checked.underlying&&e.strike===checked.strike&&e.kind===checked.kind).slice(0,8),
           expiries:[...new Set([...file.entries.values()].filter(e=>e.underlying===checked.underlying).map(e=>e.expiry))].sort(),
