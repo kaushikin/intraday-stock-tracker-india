@@ -22,7 +22,9 @@ export async function GET(req: NextRequest) {
       return {underlying,providerContracts:rows.length,matched,unmatched:rows.length-matched};
     });
     return NextResponse.json({fileAvailable:true,source:file.source,reportDate:file.reportDate,fetchedAt:file.fetchedAt,sha256:file.contentHash,activeIndexOptions:file.entries.size,counts,
-      ...(checked?{verified:!problem,problem:problem||null,contract:checked}:{verification:"Choose a contract to verify its exact fields; file availability alone is not contract verification."})},{headers});
+      ...(checked?{verified:!problem,problem:problem||null,contract:checked,
+        comparison:{byToken:file.entries.get(checked.token)||null,byIdentity:[...file.entries.values()].filter(e=>e.underlying===checked.underlying&&e.expiry===checked.expiry&&e.strike===checked.strike&&e.kind===checked.kind).slice(0,2)}}
+        :{verification:"Choose a contract to verify its exact fields; file availability alone is not contract verification."})},{headers});
   } catch {
     return NextResponse.json({fileAvailable:false,verified:false,error:"Current NSE comparison unavailable. New option plans remain blocked; saved journals are unchanged."},{status:503,headers});
   }
