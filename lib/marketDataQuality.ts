@@ -4,6 +4,7 @@ import { getISTMinutes, istDateKey, isTradingDayIST } from "./marketHours";
 export const BAR_MS = 5 * 60_000;
 export const MAX_QUOTE_AGE_MS = 30_000;
 export const BAR_PUBLICATION_GRACE_MS = 30_000;
+export type CandleAsset = "cash" | "option";
 
 export { exchangeTimestamp } from "./strictTime";
 import { exchangeTimestamp, timestampProblem } from "./strictTime";
@@ -18,6 +19,7 @@ export function validateCandles(
   raw: unknown,
   now = new Date(),
   intervalMinutes = 5,
+  asset: CandleAsset = "cash",
 ): CandleQuality {
   const byTime = new Map<number, CandleData>(),
     errors = new Set<string>();
@@ -45,7 +47,7 @@ export function validateCandles(
       date.getUTCSeconds() ||
       date.getUTCMilliseconds()
     ) {
-      errors.add("Candle outside a verified regular interval/session.");
+      errors.add(`Candle outside a verified regular interval/session: ${stamp}.`);
       continue;
     }
     if (time > now.getTime() + 5000) {
@@ -77,7 +79,9 @@ export function validateCandles(
     .sort(([a], [b]) => a - b)
     .map(([, c]) => c);
   for (let i = 1; i < bars.length; i++)
-    if (Math.abs(bars[i].open / bars[i - 1].close - 1) > 0.25)
+    // Option premium gaps are not corporate actions. All structural, clock,
+    // session and continuity checks still apply to option history.
+    if (asset !== "option" && Math.abs(bars[i].open / bars[i - 1].close - 1) > 0.25)
       errors.add(
         "Unexplained price discontinuity; verify corporate actions before reviewing.",
       );
@@ -88,16 +92,18 @@ export function completedCandles(
   raw: CandleData[],
   now = new Date(),
   intervalMinutes = 5,
+  asset: CandleAsset = "cash",
 ): CandleData[] {
-  const q = validateCandles(raw, now, intervalMinutes);
+  const q = validateCandles(raw, now, intervalMinutes, asset);
   return q.errors.length ? [] : q.bars;
 }
 export function candleProblem(
   candles: CandleData[],
   now = new Date(),
   minimum = 150,
+  asset: CandleAsset = "cash",
 ): string | null {
-  const q = validateCandles(candles, now);
+  const q = validateCandles(candles, now, 5, asset);
   if (q.errors.length) return q.errors.join(" ");
   if (q.bars.length < minimum)
     return `Need ${minimum} completed bars for indicator warm-up (${q.bars.length} available).`;

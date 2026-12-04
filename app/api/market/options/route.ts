@@ -54,7 +54,13 @@ export async function POST(req: NextRequest) {
           : "Options data unavailable or the contract changed. Refresh the list; no prices were guessed.",
         retryAfterMs: known ? e.retryAfterMs : 0,
       },
-      { status: known && e.httpStatus === 429 ? 429 : 503, headers },
+      {
+        status: known && (e.kind === "RATE_LIMIT" || e.httpStatus === 429) ? 429 : 503,
+        headers: {
+          ...headers,
+          ...(known && e.retryAfterMs > 0 ? { "Retry-After": String(Math.ceil(e.retryAfterMs / 1000)) } : {}),
+        },
+      },
     );
   }
 }

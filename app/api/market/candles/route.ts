@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAngelCandleData } from "@/lib/angel";
+import { readResearchCandles } from "@/lib/researchCandles";
 import { getCashInstruments } from "@/lib/cashInstruments";
 import {
-  validateCandles,
-  brokerCandles,
+  candleProblem,
   candleRange,
 } from "@/lib/marketDataQuality";
 import { AngelRequestError } from "@/lib/angelTransport";
@@ -109,26 +108,11 @@ export async function POST(req: NextRequest) {
         let pending = pendingCandles.get(cacheKey);
         if (!pending) {
           pending = (async () => {
-            const response = await getAngelCandleData(
-              {
-                exchange: instrument.exchange,
-                symboltoken: instrument.token,
-                interval,
-                fromdate,
-                todate,
-              },
-              deadline,
-            );
-            const quality = validateCandles(brokerCandles(response?.data));
-            if (quality.errors.length)
-              throw Object.assign(Error(quality.errors.join(" ")), {
-                validBars: quality.bars,
-              });
-            const candles = quality.bars;
+            const candles = await readResearchCandles("NSE", instrument.token, deadline);
             if (!candles.length)
               throw new Error("Angel returned no usable completed candles.");
             // Never cache beyond the next candle close or serve expired data after a failure.
-            global.angelCandleCache![cacheKey] = {
+            if (!candleProblem(candles, new Date(), 1)) global.angelCandleCache![cacheKey] = {
               expiresAt: Math.min(
                 Date.now() + 60_000,
                 Date.parse(candles.at(-1)!.time) + 600_000,

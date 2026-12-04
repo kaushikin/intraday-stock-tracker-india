@@ -39,8 +39,9 @@ const init = (t, change = {}) => {
     return Response.json(raw, { headers: { etag: "test-version" } });
   };
   angel.getAngelMarketData = async (tokens) => {
+    const fetched = [];
     if (tokens.NSE) {
-      calls.push("spot");
+      if (!tokens.NFO) calls.push("spot");
       let row = {
         exchange: "NSE",
         symbolToken: "99926000",
@@ -49,7 +50,8 @@ const init = (t, change = {}) => {
         exchFeedTime: new Date(clock).toISOString(),
       };
       if (change.spot) change.spot(row);
-      return { data: { fetched: [row] } };
+      fetched.push(row);
+      if (!tokens.NFO) return { data: { fetched } };
     }
     calls.push("option-quotes");
     let rows = tokens.NFO.map((token) => ({
@@ -66,7 +68,7 @@ const init = (t, change = {}) => {
       },
     }));
     if (change.quotes) change.quotes(rows);
-    return { data: { fetched: rows } };
+    return { data: { fetched: [...fetched, ...rows] } };
   };
   angel.getAngelCandleData = async (request) => {
     calls.push(
@@ -86,9 +88,10 @@ const init = (t, change = {}) => {
     global.Date = RealDate;
   });
   delete require.cache[require.resolve("../lib/indexOptionFeed.ts")];
+  delete require.cache[require.resolve("../lib/researchCandles.ts")];
   return { feed: require("../lib/indexOptionFeed.ts"), calls };
 };
-test("complete mocked master → spot → index candles → option quotes → selected candles returns independently timed valid CE", async (t) => {
+test("complete mocked flow fetches history before final independently timed spot and CE quotes", async (t) => {
   clock = +f.now;
   const { feed, calls } = init(t);
   const s = await feed.readIndexOptions(
@@ -101,8 +104,8 @@ test("complete mocked master → spot → index candles → option quotes → se
     "master",
     "spot",
     "index-candles",
-    "option-quotes",
     "selected-candles",
+    "option-quotes",
   ]);
   assert.equal(opt.assessOption(s, f.inputs, new Date()).ok, true);
   assert.match(s.selected.contract.master.contentHash, /^[a-f0-9]{64}$/);

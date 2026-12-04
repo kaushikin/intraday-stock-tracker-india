@@ -34,7 +34,7 @@ function fixture(fetcher) {
     }),
   };
 }
-test('plain-text Angel 403 rate limits recover after a bounded pause without exposing response contents', async () => {
+test('plain-text Angel 403 rate limits defer the shared budget without immediate replay or exposing response contents', async () => {
   let calls = 0;
   const f = fixture(async () =>
     ++calls === 1
@@ -43,10 +43,12 @@ test('plain-text Angel 403 rate limits recover after a bounded pause without exp
         })
       : Response.json({ status: true, data: [['real-provider-bar']] })
   );
+  await assert.rejects(() => f.read(url, { method: 'POST' }, 'candles'), e => e.kind === 'RATE_LIMIT' && e.retryAfterMs === 60000);
+  assert.equal(calls, 1);
   const result = await f.read(url, { method: 'POST' }, 'candles');
   assert.deepEqual(result.data, [['real-provider-bar']]);
   assert.equal(calls, 2);
-  assert.ok(f.waits.includes(2000));
+  assert.ok(f.waits.includes(60000));
   await assert.rejects(
     () =>
       decodeAngelResponse(
@@ -61,7 +63,7 @@ test('plain-text Angel 403 rate limits recover after a bounded pause without exp
 });
 test('persistent provider failures remain errors, access failures are not retried and Retry-After is respected', async () => {
   for (const [status, body, retries, kind, headers] of [
-    [403, 'Access denied because of exceeding access rate', 3, 'RATE_LIMIT'],
+    [403, 'Access denied because of exceeding access rate', 1, 'RATE_LIMIT'],
     [502, 'gateway', 2, 'UPSTREAM'],
     [200, '<html>bad format</html>', 2, 'FORMAT'],
     [403, 'Permission denied', 1, 'ACCESS'],
@@ -79,7 +81,7 @@ test('persistent provider failures remain errors, access failures are not retrie
     );
     assert.equal(calls, retries);
     if (status === 403 && kind === 'RATE_LIMIT')
-      assert.deepEqual(f.waits, [2000, 2000]);
+      assert.deepEqual(f.waits, []);
   }
 });
 test('network reads retry once, cancellation stops retrying, and login is never automatically replayed', async () => {
@@ -236,9 +238,9 @@ test('every attempt reserves globally, and the final Retry-After is shared even 
     () => read(url, {}, 'candles'),
     (e) => e.kind === 'RATE_LIMIT'
   );
-  assert.equal(calls, 3);
-  assert.equal(reservations, 3);
-  assert.deepEqual(holds, [500, 500, 500]);
+  assert.equal(calls, 1);
+  assert.equal(reservations, 1);
+  assert.deepEqual(holds, [60000]);
   await assert.rejects(() =>
     read(
       'https://apiconnect.angelone.in/rest/auth/angelbroking/user/v1/loginByPassword',
@@ -246,9 +248,9 @@ test('every attempt reserves globally, and the final Retry-After is shared even 
       'login'
     )
   );
-  assert.equal(calls, 4);
-  assert.equal(reservations, 4);
-  assert.equal(holds.length, 4);
+  assert.equal(calls, 2);
+  assert.equal(reservations, 2);
+  assert.equal(holds.length, 2);
 });
 test('abort after shared reservation does not send a broker request', async () => {
   const abort = new AbortController();

@@ -539,8 +539,8 @@ export function optionDataProblem(s: OptionsSnapshot, now: Date) {
   return (
     masterProblem(c.contract.master, now) ||
     optionQuoteIssue(c.quote, now) ||
-    validateCandles(c.candles, now).errors[0] ||
-    candleProblem(c.candles, now, 20)
+    validateCandles(c.candles, now, 5, "option").errors[0] ||
+    candleProblem(c.candles, now, 20, "option")
   );
 }
 export function assessOption(s: OptionsSnapshot, p: OptionInputs, now: Date) {
@@ -589,7 +589,7 @@ export function assessOption(s: OptionsSnapshot, p: OptionInputs, now: Date) {
   const issue = optionQuoteIssue(q, now);
   if (issue) reasons.push(issue);
   const barIssue =
-    validateCandles(candles, now).errors[0] || candleProblem(candles, now, 20);
+    validateCandles(candles, now, 5, "option").errors[0] || candleProblem(candles, now, 20, "option");
   if (barIssue) reasons.push("Option chart: " + barIssue);
   let math: ReturnType<typeof optionMath> | undefined;
   try {

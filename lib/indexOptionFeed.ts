@@ -6,17 +6,13 @@ import {
   type SpotQuote,
 } from "./quoteIdentity";
 // Server-only option reads. Exact contracts are resolved from today's master, not client tokens.
-import { getAngelCandleData, getAngelMarketData } from "./angel";
+import { getAngelMarketData } from "./angel";
+import { CandleHistoryError, readResearchCandles } from "./researchCandles";
 import { INSTRUMENTS } from "./instruments";
 import { istDateKey } from "./marketHours";
 import {
-  completedCandles,
   exchangeTimestamp,
-  validateCandles,
-  brokerCandles,
-  candleRange,
 } from "./marketDataQuality";
-import type { CandleData } from "@/contexts/AppContext";
 import {
   nearbyOptions,
   optionIndexBias,
@@ -58,39 +54,17 @@ export async function getIndexOptions() {
     if (pending?.promise === promise) pending = undefined;
   }
 }
-const candleCache = new Map<string, { bucket: number; bars: CandleData[] }>();
-function angelTime(d: Date) {
-  return new Date(d.getTime() + 330 * 60000)
-    .toISOString()
-    .slice(0, 16)
-    .replace("T", " ");
-}
 async function bars(
   exchange: "NSE" | "NFO",
   token: string,
   signal: AbortSignal,
 ) {
-  const now = new Date(),
-    bucket = Math.floor(now.getTime() / 300000),
-    key = exchange + ":" + token,
-    cached = candleCache.get(key);
-  if (cached?.bucket === bucket) return completedCandles(cached.bars, now);
-  const r = await getAngelCandleData(
-    {
-      exchange,
-      symboltoken: token,
-      interval: "FIVE_MINUTE",
-      ...candleRange(now),
-    },
-    signal,
-  );
-  const quality = validateCandles(brokerCandles(r.data), new Date());
-  if (quality.errors.length) throw new OptionDataQualityError(`${exchange === "NFO" ? "Selected option" : "Underlying"} candle validation failed: ${quality.errors.join(" ")}`);
-  const clean = quality.bars;
-  if (candleCache.size >= 50)
-    candleCache.delete(candleCache.keys().next().value!);
-  candleCache.set(key, { bucket, bars: clean });
-  return clean;
+  try { return await readResearchCandles(exchange, token, signal); }
+  catch (e) {
+    if (e instanceof CandleHistoryError)
+      throw new OptionDataQualityError(`${exchange === "NFO" ? "Selected option" : "Underlying"} candle validation failed: ${e.message}`);
+    throw e;
+  }
 }
 export async function readIndexOptions(
   index: OptionIndex,
@@ -106,7 +80,7 @@ export async function readIndexOptions(
     signal,
   );
   const row = exactQuote(spotPayload, INDEX_IDENTITIES[index]);
-  const spotQuote: SpotQuote = {
+  let spotQuote: SpotQuote = {
     ...INDEX_IDENTITIES[index],
     price: Number(row.ltp),
     feedTime: exchangeTimestamp(row.exchFeedTime),
@@ -135,14 +109,22 @@ export async function readIndexOptions(
   const requested = [...near.contracts];
   if (selected && !requested.some((c) => c.token === selected.token))
     requested.push(selected);
-  const payload = await getAngelMarketData(
-      { NFO: requested.map((c) => c.token) },
-      signal,
-    ),
-    receivedAt = new Date().toISOString();
   const candles = selected
     ? await bars("NFO", selected.token, signal)
     : undefined;
+  // Refresh both quote clocks AFTER historical requests and any repair waits.
+  const payload = await getAngelMarketData(
+      { NSE: [instrument.token], NFO: requested.map((c) => c.token) },
+      signal,
+    ),
+    receivedAt = new Date().toISOString();
+  const finalSpot = exactQuote(payload, INDEX_IDENTITIES[index]);
+  spotQuote = {
+    ...INDEX_IDENTITIES[index], price: Number(finalSpot.ltp),
+    feedTime: exchangeTimestamp(finalSpot.exchFeedTime), receivedAt,
+    ...(finalSpot.exchFeedTime && !exchangeTimestamp(finalSpot.exchFeedTime)
+      ? { error: "Underlying exchange timestamp invalid." } : {}),
+  };
   const now = new Date(),
     bias = optionIndexBias(indexBars, now);
   const spotIssue = spotProblem(spotQuote, index, now);
@@ -153,7 +135,7 @@ export async function readIndexOptions(
   return {
     underlying: index,
     checkedAt: now.toISOString(),
-    spot,
+    spot: spotQuote.price,
     spotQuote,
     indexCandles: indexBars,
     bias,

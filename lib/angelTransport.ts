@@ -63,7 +63,7 @@ export async function decodeAngelResponse(response: Response, label: string) {
       status,
       true,
       `Angel ${label} rate limit; wait before rechecking${suffix}`,
-      Number.isSafeInteger(Math.ceil(delay)) ? Math.max(0, Math.ceil(delay)) : 0
+      Number.isSafeInteger(Math.ceil(delay)) ? Math.max(60_000, Math.ceil(delay)) : 60_000
     );
   }
   if (
@@ -155,13 +155,14 @@ export function createAngelReader(overrides: Partial<Runtime> = {}) {
                   true,
                   `Angel ${label} connection failed or timed out.`
                 );
-          // Share explicit provider waits even when this caller has no retries left.
+          // Persist throttling across workers, including headerless HTTP 403s.
           if (error.kind === 'RATE_LIMIT' && error.retryAfterMs > 0)
             await runtime.defer(error.retryAfterMs, signal);
           if (
             !retry ||
+            error.kind === 'RATE_LIMIT' ||
             url === LOGIN ||
-            attempt >= (error.kind === 'RATE_LIMIT' ? 2 : 1) ||
+            attempt >= 1 ||
             !error.retryable ||
             error.retryAfterMs > 5000
           )
@@ -171,8 +172,7 @@ export function createAngelReader(overrides: Partial<Runtime> = {}) {
             kind: error.kind,
             status: error.httpStatus,
           });
-          // Rate-limit retries use the next shared slot, with no separate cooldown.
-          if (error.kind !== 'RATE_LIMIT') await runtime.pause(1500, signal);
+          await runtime.pause(1500, signal);
         }
       }
     });
