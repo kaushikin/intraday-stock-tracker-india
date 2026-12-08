@@ -125,6 +125,7 @@ test("one scan separates a real Buy pattern from data issues; details open witho
   };
   await click(el, "Scan Nifty 50");
   assert.equal(requested.length, 50);
+  assert.match(el.textContent, /Full scan completed · 50\/50 shares checked/);
   assert.match(
     el.querySelector('article[aria-label="SBIN scan result"]').textContent,
     /Buy candidate/,

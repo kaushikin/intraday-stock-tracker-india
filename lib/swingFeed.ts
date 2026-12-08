@@ -1,5 +1,5 @@
 import type { PriceData } from "@/contexts/AppContext";
-import { loadScannerUniverse } from "./scannerFeed";
+import { loadScannerUniverse, scanJsonRequest, isScanStopError } from "./scannerFeed";
 import type { NiftyUniverse } from "./nifty50";
 import { screenSwing, type DailyBar, type SwingResult } from "./swingStrategy";
 import { istDateKey } from "./marketHours";
@@ -10,17 +10,7 @@ export type SwingScan = {
   checkedAt: string;
 };
 async function json(url: string, body: unknown, signal: AbortSignal) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(55000)]),
-    cache: "no-store",
-  });
-  const data = await response.json();
-  if (!response.ok || !data.success)
-    throw new Error(data.error || "Data request failed.");
-  return data;
+  return scanJsonRequest(url, body, signal);
 }
 export async function fetchSwingScan(
   signal: AbortSignal,
@@ -47,6 +37,9 @@ export async function fetchSwingScan(
         { symbols: members.map((m) => m.symbol) },
         signal,
       );
+      if (response.errors?.some((e: { error?: string }) =>
+        isScanStopError(new Error(e.error || ''))))
+        throw new Error('Provider rate limit reached. Swing scan stopped; wait for the shared request budget before retrying.');
       for (const member of members) {
         const error = response.errors?.find(
           (e: { symbol: string }) => e.symbol === member.symbol,
@@ -70,6 +63,7 @@ export async function fetchSwingScan(
       }
     } catch (e) {
       signal.throwIfAborted();
+      if (isScanStopError(e)) throw e;
       for (const member of members)
         results.push({
           symbol: member.symbol,

@@ -1,4 +1,5 @@
 "use client";
+import ScanRunStatus from "@/components/ScanRunStatus";
 import ReviewDataStatus from "@/components/ReviewDataStatus";
 import { cashDataProblem } from "@/lib/reviewDataStatus";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -181,6 +182,7 @@ export default function SwingPage() {
     [clock, setClock] = useState<Date | null>(null),
     [busy, setBusy] = useState(false),
     [progress, setProgress] = useState(""),
+    [scanSummary, setScanSummary] = useState(""),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
   const [form, setForm] = useState(blank),
@@ -368,7 +370,8 @@ export default function SwingPage() {
     setBusy(true);
     setError("");
     setMessage("");
-    setProgress(symbol ? `Rechecking ${symbol}…` : "Loading daily Nifty data…");
+    setScanSummary("");
+    setProgress("Waiting for another tracker tab to finish…");
     if (symbol)
       setQuotes((q) => {
         const next = { ...q };
@@ -383,6 +386,7 @@ export default function SwingPage() {
     }
     try {
       await runScannerFeed(ac.signal, async () => {
+        setProgress(symbol ? `Rechecking ${symbol}…` : "Loading daily Nifty data…");
         if (symbol) {
           const value = await recheckSwing(symbol, ac.signal);
           ac.signal.throwIfAborted();
@@ -427,11 +431,13 @@ export default function SwingPage() {
           const patternSymbols = value.results
             .filter((r) => r.setup?.validOn === istDateKey())
             .map((r) => r.symbol);
+          setProgress(`Daily history: ${value.results.length} / ${value.universe.members.length}. Checking quotes for ${patternSymbols.length} current patterns…`);
           const freshQuotes = await fetchSwingRadarQuotes(
             patternSymbols,
             ac.signal,
           );
           ac.signal.throwIfAborted();
+          setScanSummary(`Full scan completed · ${value.results.length}/${value.universe.members.length} shares checked. ${value.results.filter(r=>r.status === "DATA").length} with data errors. WAIT and freshness checks still apply.`);
           setQuotes(freshQuotes);
           setScan(value);
           if (!scan)
@@ -460,8 +466,10 @@ export default function SwingPage() {
           }
         }
       });
+      if (symbol) setScanSummary("Share check completed · 1/1 share checked. WAIT and data warnings still apply.");
       setClock(new Date());
     } catch (e) {
+      setScanSummary("Scan incomplete · WAIT. No completed scan is available from this attempt.");
       setError(
         ac.signal.aborted
           ? "Scan stopped. Previous rows remain for reference."
@@ -473,7 +481,6 @@ export default function SwingPage() {
     } finally {
       controller.current = null;
       setBusy(false);
-      setProgress("");
     }
   }
   async function action(fn: () => Promise<void>, success: string) {
@@ -595,6 +602,7 @@ export default function SwingPage() {
               </button>
             )}
           </div>
+          <ScanRunStatus busy={busy && !!controller.current} progress={progress} summary={scanSummary}/>
           <p className="mt-3 text-sm text-slate-400">
             Your quantity and loss planning are manual. The existing paper
             journal keeps its own rules; it does not hide the plans shown here.

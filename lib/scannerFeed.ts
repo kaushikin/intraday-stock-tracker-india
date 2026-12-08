@@ -37,9 +37,15 @@ class ScanRequestError extends Error {
   constructor(
     message: string,
     public retryable: boolean,
+    public status?: number,
   ) {
     super(message);
   }
+}
+export function isScanStopError(error: unknown) {
+  return error instanceof ScanAuthError ||
+    (error instanceof ScanRequestError && error.status === 429) ||
+    (error instanceof Error && /RATE_LIMIT|rate.?limit|too many requests|HTTP 429/i.test(error.message));
 }
 const defaults: Runtime = {
   fetcher: (...args) => fetch(...args),
@@ -57,7 +63,7 @@ async function jsonRequest(
     ? "Nifty 50 membership"
     : url.endsWith("/candles")
       ? "Candle feed"
-      : "Quote feed";
+      : url.endsWith("/daily") ? "Daily candle feed" : "Quote feed";
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(55_000)]);
   for (let attempt = 0; ; attempt++) {
     try {
@@ -90,12 +96,14 @@ async function jsonRequest(
         throw new ScanRequestError(
           `${label} returned an unreadable response (HTTP ${response.status}). Recheck when the connection recovers.`,
           retryable,
+          response.status,
         );
       }
       if (!response.ok || !data?.success)
         throw new ScanRequestError(
           `${label}: ${String(data?.error || `request failed (HTTP ${response.status})`).slice(0, 200)}`,
           !response.ok && retryable,
+          response.status,
         );
       return data;
     } catch (cause) {
@@ -104,7 +112,7 @@ async function jsonRequest(
         throw new Error(
           `${label} timed out. Recheck when the connection recovers.`,
         );
-      if (cause instanceof ScanAuthError) throw cause;
+      if (isScanStopError(cause)) throw cause;
       const error =
         cause instanceof ScanRequestError
           ? cause
@@ -116,6 +124,9 @@ async function jsonRequest(
       await runtime.pause(1500, signal);
     }
   }
+}
+export function scanJsonRequest(url: string, body: unknown, signal: AbortSignal) {
+  return jsonRequest(url, body, signal, defaults);
 }
 export async function loadScannerUniverse(
   signal: AbortSignal,
@@ -222,7 +233,7 @@ export async function fetchScannerData(
       }
     } catch (e) {
       signal.throwIfAborted();
-      if (e instanceof ScanAuthError) throw e;
+      if (isScanStopError(e)) throw e;
       const message = e instanceof Error ? e.message : "Candle fetch failed.";
       for (const s of batch) {
         data.candles[s] = [];
@@ -305,7 +316,7 @@ export async function fetchScannerData(
       }
     } catch (e) {
       signal.throwIfAborted();
-      if (e instanceof ScanAuthError) throw e;
+      if (isScanStopError(e)) throw e;
       for (const s of batch)
         addError(s, e instanceof Error ? e.message : "Quote fetch failed.");
     }

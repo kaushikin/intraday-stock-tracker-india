@@ -1,4 +1,5 @@
 "use client";
+import ScanRunStatus from "./ScanRunStatus";
 import ReviewDataStatus from "@/components/ReviewDataStatus";
 import CashActionNotice from "@/components/CashActionNotice";
 import { cashDataProblem } from "@/lib/reviewDataStatus";
@@ -159,6 +160,7 @@ export default function IntradayWorkspace({
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null),
     [busy, setBusy] = useState(false),
     [waitingForFeed, setWaitingForFeed] = useState(false),
+    [scanSummary, setScanSummary] = useState(""),
     [error, setError] = useState(""),
     [progress, setProgress] = useState<ScanProgress | null>(null),
     [now, setNow] = useState<Date | null>(null),
@@ -248,6 +250,7 @@ export default function IntradayWorkspace({
       setBusy(true);
       setError("");
       setProgress(null);
+      setScanSummary("");
       const previous = snapshot,
         startedAt = new Date().toISOString();
 
@@ -301,6 +304,7 @@ export default function IntradayWorkspace({
           };
           const evaluatedAt = new Date();
           setSnapshot(next);
+          setScanSummary(`${symbol ? "Share check" : "Full scan"} completed · ${symbols.length}/${symbols.length} shares checked. ${symbols.filter(s => result.errors[s]?.length || result.errors.NIFTY?.length || !result.quotes[s] || !result.candles[s]?.length).length} with data errors. WAIT and freshness checks still apply.`);
           if (!symbol && !previous)
             setTimeout(
               () =>
@@ -351,6 +355,7 @@ export default function IntradayWorkspace({
         }
       } catch (e) {
         if (mounted.current) {
+          setScanSummary("Scan incomplete · WAIT. No completed scan is available from this attempt.");
           const message = abort.signal.aborted
             ? "Scan cancelled or paused when the tab was hidden. Run again when ready."
             : e instanceof Error
@@ -685,12 +690,7 @@ export default function IntradayWorkspace({
               this tab visible, or use Cancel scan.
             </p>
           )}
-          {progress && (
-            <p role="status" className="mt-3 text-sm">
-              {progress.stage === "CANDLES" ? "Candle history" : "Quote requests checked"}
-              : {progress.done} / {progress.total}
-            </p>
-          )}
+          <ScanRunStatus busy={busy} summary={scanSummary} progress={waitingForFeed ? "Waiting for another tracker tab to finish…" : progress ? `${progress.stage === "CANDLES" ? "Candle history" : "Quote requests checked"}: ${progress.done} / ${progress.total}` : "Loading the verified Nifty 50 list…"}/>
           {error && (
             <p role="alert" className="mt-3 text-sm text-amber-200">
               {error}
