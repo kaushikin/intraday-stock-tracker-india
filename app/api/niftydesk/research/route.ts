@@ -1,4 +1,4 @@
-import {macroResearch,stockResearch} from '@/lib/automatedResearch';
+import {macroResearch,stockResearch,institutional} from '@/lib/automatedResearch';
 import {NextRequest,NextResponse} from 'next/server';
 import {waitUntil} from '@vercel/functions';
 import {randomUUID} from 'node:crypto';
@@ -40,7 +40,7 @@ async function work(j:Job){
  const start=Date.now(),swing=j.mode==='swing';
  try{
  const history=async(symbols:string[])=>batch(swing?daily:candles,{symbols},j);
- if(!j.macro?.length)j.macro=await macroResearch();
+ if(!j.macro?.length)[j.macro,j.institutions]=await Promise.all([macroResearch(),institutional()]);
  const index=await history(['NIFTY']),idx=index.candles.NIFTY;
  if(!idx?.length||index.errors?.length)throw new Hold('Nifty history unavailable. Check Data health.',60000);
  while(pending(j).length){

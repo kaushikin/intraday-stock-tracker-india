@@ -12,6 +12,7 @@
     "test:redis": "node --test tests/angel-rate-limit.redis.cjs"
   },
   "dependencies": {
+    "@types/ws": "^8.18.2",
     "@vercel/functions": "^4.0.7",
     "date-fns": "^3.6.0",
     "fast-xml-parser": "^5.8.0",
@@ -21,7 +22,8 @@
     "react": "^18",
     "react-dom": "^18",
     "speakeasy": "^2.0.0",
-    "web-push": "^3.6.7"
+    "web-push": "^3.6.7",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "^20",

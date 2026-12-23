@@ -2,7 +2,7 @@ import type { CandleData } from '@/contexts/AppContext';
 import { estimateCashCharges } from './brokerCharges';
 import { istDateKey } from './marketHours';
 
-export type Evidence={symbol:string,kind:'News'|'Macro'|'Fundamentals',source:string,at:string,note:string};
+export type Evidence={symbol:string,kind:'Ownership'|'News'|'Macro'|'Fundamentals',source:string,at:string,note:string};
 export function evidence(lines:string,now=Date.now()):Evidence[]{
  if(!lines.trim())return [];
  return lines.trim().split('\n').map(line=>{
@@ -43,7 +43,7 @@ export function replay(bars:CandleData[]){
  return {trades,net,rejected,wins:trades.filter(t=>t.pnl>0).length,losses:trades.filter(t=>t.pnl<0).length};
 }
 export type LabRow={automatic?:Evidence[],symbol:string,personal:boolean,nifty:boolean,at:string,price?:number,exchange?:string,issue?:string,pattern:string,reason:string,flow:string,market:string,history:string,replay?:ReturnType<typeof replay>};
-export type Job={macro?:Evidence[],id:string,day:string,mode:'cash'|'swing',symbols:string[],personal:string[],members:string[],rows:LabRow[],state:'running'|'paused'|'complete'|'stopped',message:string,updated:number,lease:string,retries:number,retryAt?:number};
+export type Job={institutions?:ReturnType<typeof import('./marketLens').flows>,macro?:Evidence[],id:string,day:string,mode:'cash'|'swing',symbols:string[],personal:string[],members:string[],rows:LabRow[],state:'running'|'paused'|'complete'|'stopped',message:string,updated:number,lease:string,retries:number,retryAt?:number};
 export function pending(job:Job){const done=new Set(job.rows.map(r=>r.symbol));return job.symbols.filter(s=>!done.has(s))}
 export function status(job:Job,now=Date.now()){
  return job.state==='running'&&now-job.updated>115000?'interrupted':job.state;

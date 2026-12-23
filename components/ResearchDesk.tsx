@@ -1,4 +1,5 @@
 'use client';
+import {LivePrices,InstitutionPanel,FilingPanel} from './MarketLens';
 import {useState,useEffect} from 'react';
 import {status,evidence,type Job,type Evidence} from '@/lib/researchLab';
 import {istDateKey} from '@/lib/marketHours';
@@ -24,7 +25,7 @@ export default function ResearchDesk(){
  function download(){
  const url=URL.createObjectURL(new Blob([JSON.stringify({report,job,notes},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='niftydesk-'+istDateKey()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
- return <div className="space-y-4"><section className="scanner-card space-y-3">
+ return <div className="space-y-4"><LivePrices/>{job&&<InstitutionPanel job={job}/>}<section className="scanner-card space-y-3">
  <h2 className="text-xl font-semibold">Server scans</h2><p>Check Nifty 50 and My stocks together. Once running, you can close this page. Reopen to see progress. The latest run is kept for 24 hours and replaced by a new scan.</p>
  <div className="flex gap-3 flex-wrap">{['cash','swing'].map(m=><button className="scanner-primary" key={m} disabled={busy||running||cool} onClick={()=>void update('start',m)}>{m==='cash'?'Intraday + replay':'Swing scan'}</button>)}
  <button disabled={busy} onClick={()=>void update()}>Refresh</button>
@@ -42,7 +43,7 @@ export default function ResearchDesk(){
  <input className="rounded bg-slate-900 p-3" placeholder="Find a symbol" value={search} onChange={e=>setSearch(e.target.value)}/> <label><input type="checkbox" checked={mine} onChange={e=>setMine(e.target.checked)}/> My stocks only</label>
  {job?.rows.filter(r=>(!mine||r.personal)&&r.symbol.includes(search.toUpperCase())).map(r=><article key={r.symbol} className="scanner-card space-y-2">
  <h3 className="font-semibold">{r.symbol} {r.personal?'· My stocks':''} · {r.pattern} at scan</h3>
- <p>{r.issue||r.reason}</p>
+ <p>{r.issue||r.reason}</p><FilingPanel row={r}/>
  <p className="text-xs">Angel One · {r.at} · {r.price?'₹'+r.price+' at '+r.exchange:''} {r.exchange&&now-Date.parse(r.exchange)>30000?'· STALE':''}</p>
  <details><summary>Eight checks and historical results</summary>
  <p>Data · {r.history}</p><p>Flow · {r.flow}</p><p>Macro · {r.market}</p>

@@ -1,3 +1,4 @@
+import {ownership,flows,flowSource} from './marketLens';
 import type { Evidence } from './researchLab';
 const text=(s:string)=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
 const day=86400000;
@@ -27,9 +28,11 @@ export function companyEvidence(symbol:string,html:string,now=Date.now()):Eviden
  for(const m of Array.from(docs.matchAll(/<a\s+href="(https:\/\/www\.bseindia\.com\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi))){
  const at=m[2].match(/<time datetime="([^"]+)"/)?.[1];
  if(!at||!dated(at,now,30)||!/(Z|[+-]\d\d:\d\d)$/.test(at))continue;
- out.push({symbol,kind:'News',source:m[1],at,note:text(m[2].split('<div')[0]).slice(0,170)});
- if(out.length===2)break;
+ out.push({symbol,kind:'News',source:m[1],at,note:text(m[2]).slice(0,360)});
+ if(out.length===5)break;
  }
+ const stake=ownership(html,now);
+ if(stake)out.push({symbol,kind:'Ownership',source:company(symbol),at:new Date(now).toISOString(),note:stake});
  const q=html.split('id="quarters"')[1]?.split('</table>')[0]||'';
  const dates=Array.from(q.matchAll(/<th\b[^>]*data-date-key="(\d{4}-\d\d-\d\d)"/g),m=>m[1]);
  const end=dates.at(-1);
@@ -57,3 +60,5 @@ export async function macroResearch(){return releases(await read(rbi,900))}
 export async function stockResearch(symbol:string){
  try{return companyEvidence(symbol,await read(company(symbol),3600))}catch{return []}
 }
+
+export async function institutional(){try{return flows(await read(flowSource,3600))}catch{return null}}
