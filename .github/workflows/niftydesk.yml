@@ -1,6 +1,7 @@
 name: NiftyDesk private research
 on:
   schedule:
+    - cron: '30 4 24 12 *'
     - cron: '45 2 * * 1-5'
     - cron: '45 10 * * 1-5'
   push:
@@ -13,7 +14,27 @@ concurrency:
   group: private-niftydesk-research
   cancel-in-progress: false
 jobs:
+  verify:
+    if: github.event.schedule == '30 4 24 12 *' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node research/verify.cjs test
+      - name: One-time private verification
+        if: github.event_name == 'schedule'
+        run: |
+          test "$(date -u +%F)" = 2026-12-24 || exit 0
+          umask 077
+          node research/verify.cjs > "$RUNNER_TEMP/verification.log" 2>&1
   research:
+    if: github.event.schedule != '30 4 24 12 *'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

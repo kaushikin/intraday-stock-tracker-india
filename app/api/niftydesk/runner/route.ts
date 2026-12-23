@@ -1,3 +1,4 @@
+import {verify} from '@/lib/cloudVerification';
 import {NextRequest,NextResponse} from 'next/server';
 import {runnerAuth} from '@/lib/runnerAuth';
 import {GET as reports,POST as publish} from '../brief/route';
@@ -8,13 +9,14 @@ import {personalStore} from '@/lib/personalStockStore';
 import {getIndianMarketStatus,istDateKey,getISTMinutes} from '@/lib/marketHours';
 import {verifiedSession} from '@/lib/tradingCalendar';
 export const dynamic='force-dynamic';
-export const maxDuration=60;
+export const maxDuration=300;
 const send=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 export async function POST(req:NextRequest){
  const op=req.nextUrl.searchParams.get('op');
  if(!await runnerAuth(req.headers.get('authorization'),op==='probe'))return send({error:'Unauthorized'},401);
  if(op==='probe')return send({ready:true});
  try{
+ if(op?.startsWith('check-'))return await verify(req,op.slice(6));
  const day=istDateKey(),session=getIndianMarketStatus(),minutes=getISTMinutes();
  if(!verifiedSession(day)||!((session==='BEFORE_OPEN'&&minutes>=420)||(session==='AFTER_CLOSE'&&minutes>=960)))return send({error:'Outside research window'},409);
  const mode=session==='BEFORE_OPEN'?'morning':'close';

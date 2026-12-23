@@ -1,4 +1,5 @@
 'use client';
+import VerificationPanel from './VerificationPanel';
 import {LivePrices,InstitutionPanel,FilingPanel} from './MarketLens';
 import {useState,useEffect} from 'react';
 import {status,evidence,type Job,type Evidence} from '@/lib/researchLab';
@@ -25,7 +26,7 @@ export default function ResearchDesk(){
  function download(){
  const url=URL.createObjectURL(new Blob([JSON.stringify({report,job,notes},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='niftydesk-'+istDateKey()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
- return <div className="space-y-4"><LivePrices/>{job&&<InstitutionPanel job={job}/>}<section className="scanner-card space-y-3">
+ return <div className="space-y-4"><LivePrices/><VerificationPanel/>{job&&<InstitutionPanel job={job}/>}<section className="scanner-card space-y-3">
  <h2 className="text-xl font-semibold">Server scans</h2><p>Check Nifty 50 and My stocks together. Once running, you can close this page. Reopen to see progress. The latest run is kept for 24 hours and replaced by a new scan.</p>
  <div className="flex gap-3 flex-wrap">{['cash','swing'].map(m=><button className="scanner-primary" key={m} disabled={busy||running||cool} onClick={()=>void update('start',m)}>{m==='cash'?'Intraday + replay':'Swing scan'}</button>)}
  <button disabled={busy} onClick={()=>void update()}>Refresh</button>
