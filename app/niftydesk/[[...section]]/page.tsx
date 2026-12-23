@@ -1,3 +1,4 @@
+import ResearchDesk from '@/components/ResearchDesk';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import IntradayWorkspace from '@/components/IntradayWorkspace';
@@ -16,6 +17,7 @@ export default function NiftydeskPage({params}:{params:{section?:string[]}}){
   case 'options':return <IndexOptionsWorkspace/>;
   case 'journal':return <OutcomeJournal/>;
   case 'health':return <NiftydeskHealth/>;
+  case 'research':return <ResearchDesk/>;
   case 'personal':return <PersonalStocks/>;
   case 'guide':return <section className="scanner-card"><h2 className="text-xl font-semibold">Your daily playbook</h2><ol className="nd-playbook">{[
    ['Check your account and live feed','Start with the ₹10,000 paper account dashboard. Trade risk is at most ₹100, daily loss ₹200, monthly loss ₹1,000 and combined open risk ₹100. Open Data health → Validate live feed now. Inspect actual exchange ages, candle continuity and identity. A closed market or stale feed means WAIT.'],

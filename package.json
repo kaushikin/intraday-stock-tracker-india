@@ -12,6 +12,7 @@
     "test:redis": "node --test tests/angel-rate-limit.redis.cjs"
   },
   "dependencies": {
+    "@vercel/functions": "^4.0.7",
     "date-fns": "^3.6.0",
     "fast-xml-parser": "^5.8.0",
     "lucide-react": "^0.378.0",
