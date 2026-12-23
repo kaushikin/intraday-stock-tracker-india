@@ -139,8 +139,8 @@ def main():
     mode=sys.argv[1];assert mode in ('morning','close')
     report=build(json.loads((DATA/f'{day}-{mode}.json').read_text()))
     if mode=='close':
-        prior=json.loads((DATA/f'{day}-morning-report.json').read_text())
-        report['review']=review(prior,report)
+        saved=DATA/f'{day}-morning-report.json'
+        if saved.exists():report['review']=review(json.loads(saved.read_text()),report)
     for suffix in [mode+'-report','report']:
         (DATA/f'{day}-{suffix}.json').write_text(json.dumps(report,allow_nan=False))
     print(len(report['ranked']),'ranked',len(report['blocked']),'excluded')

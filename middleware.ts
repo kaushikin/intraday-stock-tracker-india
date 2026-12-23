@@ -11,7 +11,9 @@ const PUBLIC_PATHS = [
   '/icon-512.png',
   '/apple-touch-icon.png',
   '/favicon.ico',
-  // This one server callback validates its own random bearer credential.
+  // This route checks the GitHub workflow identity before serving any data.
+  '/api/niftydesk/runner',
+  // This server callback validates its own random bearer credential.
   '/api/alerts/gold-petal/tick',
 ];
 
