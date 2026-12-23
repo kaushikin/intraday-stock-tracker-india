@@ -19,7 +19,7 @@ export function tone(items:Evidence[],now:number){
  }
  return {label:!details.length?'Unavailable':up&&down?'Mixed':up?'Positive':down?'Negative':'Inconclusive',balance:Math.round(100*(up-down)/Math.max(1,up+down)),details};
 }
-export const flowSource='https://www.moneycontrol.com/stocks/marketstats/fii_dii_activity/index.php';
+export const flowSource='https://www.moneycontrol.com/markets/fii-dii-data/';
 export function flows(html:string,now=new Date()){
  const raw=html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/)?.[1];
  if(!raw)return null;
