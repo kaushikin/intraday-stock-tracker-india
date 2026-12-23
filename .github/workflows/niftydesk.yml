@@ -1,0 +1,53 @@
+name: NiftyDesk private research
+on:
+  schedule:
+    - cron: '45 2 * * 1-5'
+    - cron: '45 10 * * 1-5'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/niftydesk.yml']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: private-niftydesk-research
+  cancel-in-progress: false
+jobs:
+  research:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install research dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          git clone --depth 1 --branch v0.2.4 https://github.com/TauricResearch/TradingAgents.git ../nd-ta
+          python -m venv ../research-venv
+          ../research-venv/bin/python -m pip install --quiet pyqlib==0.9.7 nautilus_trader==1.231.0 numpy==2.3.5 pandas==3.1.2 scikit-learn==1.10.0
+      - name: Verify engines on fictional prices
+        run: ../research-venv/bin/python research/test_desk.py
+      - name: Check Vercel identity without private data
+        if: github.event_name == 'push'
+        run: node research/collect.cjs probe
+      - name: Publish private report
+        if: github.event_name == 'schedule'
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          umask 077
+          node -e "require('./tests/load-ts.cjs');const d=require('./lib/marketHours.ts').istDateKey();const c=require('./lib/tradingCalendar.ts');if(!c.calendarFor(d))throw Error('Calendar verification required');if(!c.verifiedSession(d))process.exit(42)" || { rc=$?; if [ "$rc" = 42 ]; then exit 0; fi; exit "$rc"; }
+          case "$SCHEDULE" in
+            '45 2 * * 1-5') phase=morning ;;
+            '45 10 * * 1-5') phase=close ;;
+            *) exit 1 ;;
+          esac
+          sh research/run.sh "$phase" > "$RUNNER_TEMP/research.log" 2>&1 || { echo "Private research failed. Check session, data health and previous report."; exit 1; }
+          echo "Private research completed."
