@@ -36,6 +36,10 @@ export async function verify(req:NextRequest,op:string){
  return send({ok:true});
  }
  if(await get('owner')!==id)return send({},403);
+ if(op==='review'){
+ const raw=await get('result');
+ return raw?send(JSON.parse(raw)):send({},404);
+ }
  if(op==='save'){
  const body=await req.text();if(body.length>18000)return send({},400);
  const report={...JSON.parse(body),unchanged:(await personalStore.read()).revision===await get('revision'),updated:new Date().toISOString()};

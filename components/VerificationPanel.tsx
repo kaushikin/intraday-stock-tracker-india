@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-type Report={phase:string,updated:string,unchanged:boolean,reconnectMs?:number,streamError?:string,
+type Report={issues?:string[],phase:string,updated:string,unchanged:boolean,reconnectMs?:number,streamError?:string,
  prices:{symbol:string,round:number,stream:number,angel:number,streamIST:string,quoteIST:string,diff:number,result:string}[],
  scans:{mode:string,checked:number,total:number,complete:boolean,state:string,warnings:number,retries:number,seconds?:number,fresh:number|null,nifty:number,personal:number}[]};
 export default function VerificationPanel(){
@@ -11,6 +11,7 @@ export default function VerificationPanel(){
  useEffect(()=>{void load()},[]);
  return <section className="scanner-card space-y-2"><h2 className="font-semibold">24 Dec 2026 · 10 AM IST verification</h2>
  {result?<><p>{result.phase} · updated {new Date(result.updated).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</p>
+ {result.issues?.map(issue=><p key={issue}>{issue}</p>)}
  {result.prices.map(p=><p key={p.round+p.symbol}>{p.symbol} {p.round===1?'before':'after'} · stream ₹{p.stream} ({p.streamIST}) · Angel ₹{p.angel} ({p.quoteIST}) · Δ ₹{p.diff} · {p.result}</p>)}
  <p>{result.reconnectMs?'Newer ticks on all three after '+(result.reconnectMs/1000).toFixed(1)+'s':'Reconnection unconfirmed'} {result.streamError}</p>
  {result.scans.map(s=><p key={s.mode}>{s.mode} · {s.complete?'complete':'unconfirmed · '+s.state} · {s.checked}/{s.total} unique · {s.nifty} Nifty · {s.personal} personal · {s.warnings} warnings · {s.retries} retries {s.seconds?'· '+s.seconds+'s':''} {s.fresh!==null?'· '+s.fresh+' fresh when sampled':''}</p>)}
