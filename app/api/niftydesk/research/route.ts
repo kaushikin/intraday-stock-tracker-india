@@ -1,3 +1,4 @@
+import {macroResearch,stockResearch} from '@/lib/automatedResearch';
 import {NextRequest,NextResponse} from 'next/server';
 import {waitUntil} from '@vercel/functions';
 import {randomUUID} from 'node:crypto';
@@ -39,6 +40,7 @@ async function work(j:Job){
  const start=Date.now(),swing=j.mode==='swing';
  try{
  const history=async(symbols:string[])=>batch(swing?daily:candles,{symbols},j);
+ if(!j.macro?.length)j.macro=await macroResearch();
  const index=await history(['NIFTY']),idx=index.candles.NIFTY;
  if(!idx?.length||index.errors?.length)throw new Hold('Nifty history unavailable. Check Data health.',60000);
  while(pending(j).length){
@@ -50,7 +52,7 @@ async function work(j:Job){
  }
  const symbols=pending(j).slice(0,2);
  if((await read())?.lease!==j.lease)return;
- const h=await history(symbols);
+ const [h,automatic]=await Promise.all([history(symbols),Promise.all(symbols.map(stockResearch))]);
  const q=swing?null:await batch(quotes,{items:symbols.map(symbol=>({symbol,exchange:'NSE',token:'resolve'}))},j);
  const now=new Date();
  for(const symbol of symbols){
@@ -58,7 +60,7 @@ async function work(j:Job){
  const matches=q?.quotes?.filter((x:any)=>x.symbol===symbol)||[],quote=matches.length===1?matches[0]:undefined;
  const issue=h.errors?.find((x:any)=>x.symbol===symbol)?.error||(!bars.length?'Missing history':undefined);
  const quoteError=q?.errors?.find((x:any)=>x.symbol===symbol||x.symbols?.includes(symbol)||(!x.symbol&&!x.symbols))?.error;
- const row:LabRow={symbol,personal:j.personal.includes(symbol),nifty:j.members.includes(symbol),at:now.toISOString(),price:quote?.price,exchange:quote?.exchangeTime,issue,pattern:'WAIT',reason:issue||'',history:bars.length+' bars · '+(last?.time||'unavailable'),market:'Nifty '+(idx.at(-1).close>=idx.at(-2)?.close?'up':'down')+' vs preceding bar · '+idx.at(-1).time,flow:'Volume '+(last?.volume??'unknown')+' vs '+(prior?.volume??'unknown')+' prior bar'};
+ const row:LabRow={automatic:automatic[symbols.indexOf(symbol)],symbol,personal:j.personal.includes(symbol),nifty:j.members.includes(symbol),at:now.toISOString(),price:quote?.price,exchange:quote?.exchangeTime,issue,pattern:'WAIT',reason:issue||'',history:bars.length+' bars · '+(last?.time||'unavailable'),market:'Nifty '+(idx.at(-1).close>=idx.at(-2)?.close?'up':'down')+' vs preceding bar · '+idx.at(-1).time,flow:'Volume '+(last?.volume??'unknown')+' vs '+(prior?.volume??'unknown')+' prior bar'};
  if(!issue&&swing){
  const result=screenSwing(symbol,bars,idx,h.ticks[symbol],now);
  row.pattern=result.status;row.reason=result.reasons.join(' ');if(result.status==='DATA')row.issue=row.reason;

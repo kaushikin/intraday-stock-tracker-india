@@ -42,8 +42,8 @@ export function replay(bars:CandleData[]){
  }
  return {trades,net,rejected,wins:trades.filter(t=>t.pnl>0).length,losses:trades.filter(t=>t.pnl<0).length};
 }
-export type LabRow={symbol:string,personal:boolean,nifty:boolean,at:string,price?:number,exchange?:string,issue?:string,pattern:string,reason:string,flow:string,market:string,history:string,replay?:ReturnType<typeof replay>};
-export type Job={id:string,day:string,mode:'cash'|'swing',symbols:string[],personal:string[],members:string[],rows:LabRow[],state:'running'|'paused'|'complete'|'stopped',message:string,updated:number,lease:string,retries:number,retryAt?:number};
+export type LabRow={automatic?:Evidence[],symbol:string,personal:boolean,nifty:boolean,at:string,price?:number,exchange?:string,issue?:string,pattern:string,reason:string,flow:string,market:string,history:string,replay?:ReturnType<typeof replay>};
+export type Job={macro?:Evidence[],id:string,day:string,mode:'cash'|'swing',symbols:string[],personal:string[],members:string[],rows:LabRow[],state:'running'|'paused'|'complete'|'stopped',message:string,updated:number,lease:string,retries:number,retryAt?:number};
 export function pending(job:Job){const done=new Set(job.rows.map(r=>r.symbol));return job.symbols.filter(s=>!done.has(s))}
 export function status(job:Job,now=Date.now()){
  return job.state==='running'&&now-job.updated>115000?'interrupted':job.state;
