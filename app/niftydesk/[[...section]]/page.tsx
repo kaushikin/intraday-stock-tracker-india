@@ -1,3 +1,4 @@
+import BriefDesk from '@/components/BriefDesk';
 import ResearchDesk from '@/components/ResearchDesk';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
@@ -17,6 +18,7 @@ export default function NiftydeskPage({params}:{params:{section?:string[]}}){
   case 'options':return <IndexOptionsWorkspace/>;
   case 'journal':return <OutcomeJournal/>;
   case 'health':return <NiftydeskHealth/>;
+  case 'brief':return <BriefDesk/>;
   case 'research':return <ResearchDesk/>;
   case 'personal':return <PersonalStocks/>;
   case 'guide':return <section className="scanner-card"><h2 className="text-xl font-semibold">Your daily playbook</h2><ol className="nd-playbook">{[

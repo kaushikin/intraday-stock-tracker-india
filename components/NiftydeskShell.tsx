@@ -10,6 +10,7 @@ import PaperRiskDashboard from "./PaperRiskDashboard";
 import { NiftydeskContext } from "./WorkspaceLink";
 const navigation = [
   ["Market radar", "/niftydesk", LayoutDashboard],
+  ["Daily research", "/niftydesk/brief", BookOpen],
   ["Server scans", "/niftydesk/research", Activity],
   ["My stocks", "/niftydesk/personal", ListChecks],
   ["CE / PE desk", "/niftydesk/options", ArrowLeftRight],
