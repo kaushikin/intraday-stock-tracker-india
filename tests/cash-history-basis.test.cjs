@@ -61,6 +61,8 @@ test('daily route reports the known bonus and unchanged 80-session warm-up; pre-
  const route=require('../app/api/market/daily/route.ts'),request=()=>({json:async()=>({symbols:['TECHM']}),signal:signal()});
  const data=await (await route.POST(request())).json();assert.equal(calls[0].fromdate,'2026-11-30 00:00');assert.deepEqual(data.candles.TECHM,[]);assert.match(data.errors[0].error,/verified 1:1 bonus/);assert.match(data.errors[0].error,/Need 80 completed daily sessions; received 5/);
  mixed=true;const again=await (await route.POST(request())).json();assert.match(again.errors[0].error,/pre-action daily/);assert.equal(calls.length,2);
+ const screen=await (await route.POST({...request(),json:async()=>({symbols:['TECHM'],screenOnly:true})})).json();
+ assert.match(screen.errors[0].error,/WAIT until 80/);assert.equal(calls.length,2);
 });
 test('TECHM notice explains the action and unchanged warm-up without any journal interaction',()=>{
  const React=require('react'),{renderToStaticMarkup}=require('react-dom/server'),Notice=require('../components/CashActionNotice.tsx').default;

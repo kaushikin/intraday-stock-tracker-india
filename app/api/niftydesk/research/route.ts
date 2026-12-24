@@ -60,7 +60,7 @@ async function work(j:Job){
  if(delay>0)await new Promise(r=>setTimeout(r,delay));
  if((await read(j.mode))?.lease!==j.lease)throw new Hold('Scan changed.');
  lastHistory=Date.now();
- return batch(swing?daily:candles,{symbols},j);
+ return batch(swing?daily:candles,{symbols,screenOnly:swing},j);
  };
  if(!j.macro?.length)[j.macro,j.institutions]=await Promise.all([macroResearch(),institutional()]);
  let bucket='',idx:import('@/contexts/AppContext').CandleData[]=[];

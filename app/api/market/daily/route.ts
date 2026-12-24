@@ -1,3 +1,5 @@
+import {createHash} from "node:crypto";
+import {personalStoreKey} from "@/lib/personalStockStore";
 import {dailyRows,type Row} from "@/lib/nseDaily";
 import {alertRedis} from "@/lib/goldPetalAlertStore";
 import {AngelRequestError} from "@/lib/angelErrors";
@@ -8,7 +10,7 @@ import { getCashInstruments } from "@/lib/cashInstruments";
 import { completedSession, moveDay } from "@/lib/swingCalendar";
 import { cashHistoryBasis } from "@/lib/cashHistoryBasis";
 import {
-  normalizeDailyWithEvidence,
+  SWING_RULES, normalizeDailyWithEvidence,
   dailyProblem,
   type DailyBar,
 } from "@/lib/swingStrategy";
@@ -22,6 +24,27 @@ export async function POST(req: NextRequest) {
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(45000)]);
   try {
     const body = await req.json();
+    // One-session migration of pre-cache Angel exports. Only exact pinned batches
+    // can seed missing daily keys. Never overwrite newer data or import journals.
+    if(body.seed){
+      const now=new Date();
+      const accepted=["19e137bf3dbe513fe8088397f72096f0e6aa77e97df0f213551526fc6e2ee829","92e955550857c526197351d92fc8b17961d7ff0c61f8a0bc39d3d95431848ca0","85b643452f84b5d29699896738f8517e1dd1a2c410f9de7f66ba93bec07e0ac8","e94cb20a57da862c812abb261a39c4b21fe725dda7e8f4e0a926ba485f90bc7e","10a9ce79a3cf2831d19f3dc9fdce77f07631430ba17bdf9698ccd0201be088dd","f878d5cb149d9b40f009009051d177cf93b1c62d0a41d504b29667874abb6a23"];
+      if(req.headers.get("origin")!==req.nextUrl.origin||completedSession(now)!=="2026-12-23"||
+         !accepted.includes(createHash("sha256").update(JSON.stringify(body.seed)).digest("hex")))
+        return NextResponse.json({error:"Snapshot rejected"},{status:403});
+      const instruments=await getCashInstruments();
+      let stored=0;
+      for(const [symbol,raw] of body.seed){
+        const instrument=instruments[symbol];
+        if(!instrument||instrument.exchange!=="NSE")continue;
+        const {bars,excludedSessions}=normalizeDailyWithEvidence(raw,now);
+        if(bars.length!==100||excludedSessions.length||dailyProblem(bars,now))continue;
+        const basis=cashHistoryBasis(instrument,bars[0].day,now);
+        if(basis&&bars[0].day<basis.notBefore)continue;
+        if(await alertRedis(["SET",personalStoreKey()+":daily2:"+symbol+":"+instrument.token,JSON.stringify(raw),"NX","EX",1209600]))stored++;
+      }
+      return NextResponse.json({stored});
+    }
     if (
       !Array.isArray(body.symbols) ||
       !body.symbols.length ||
@@ -59,7 +82,12 @@ export async function POST(req: NextRequest) {
           throw new Error("Unsupported NSE share/index.");
         ticks[symbol] = instrument.tickSize;
         const basis = cashHistoryBasis(instrument, firstDay, now);
-        if (basis) historyBasis[symbol] = basis;
+        if (basis) {
+          historyBasis[symbol] = basis;
+          let oldest=day;
+          for(let i=1;i<SWING_RULES.history;i++)oldest=adjacentSession(oldest,-1);
+          if(body.screenOnly===true&&oldest<basis.notBefore)throw Error(basis.message+" WAIT until "+SWING_RULES.history+" completed post-action sessions.");
+        }
         const key = `${instrument.token}:${basis?.notBefore || "full"}:${day}`;
         let value = cache.get(key)?.history;
         if (!value) {
