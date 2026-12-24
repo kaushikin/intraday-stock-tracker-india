@@ -144,4 +144,6 @@ run().catch(async e=>{
 }).then(async()=>{if(report.begun)await review()}).catch(async()=>{
  report.phase='WAIT · Saved results could not be verified';
  await save().catch(()=>{});process.exitCode=1;
+}).finally(async()=>{
+ try{await api('notify')}catch{process.exitCode=1}
 });

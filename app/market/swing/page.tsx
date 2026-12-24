@@ -557,7 +557,7 @@ export default function SwingPage() {
           Swing · 3–5 trading days
         </h1>
         <p className="mt-2 text-sm text-slate-400">
-          Scan → review the reason → check chart & delivery costs.
+          1. Scan shares → 2. Review a plan → 3. Check costs before a paper entry.
         </p>
       </header>
       {!selected && <RadarPopup candidates={candidates} open={choose} />}
@@ -577,13 +577,13 @@ export default function SwingPage() {
       <div hidden={!!selected} className="space-y-4">
         <section className="scanner-card">
           <h2 className="text-xl font-semibold">Scan daily setups</h2>
+          <p className="mt-2 text-teal-200">{busy ? "Scanning · Keep this page open" : saved ? "Saved results · Recheck before using a price" : scan ? "Open a plan to check its price and risk. WAIT means skip the entry." : "Start here · Look for a setup in the Nifty 50"}</p>
           <p className="mt-2 text-sm text-slate-300">
             Nifty 50 · long cash shares · no leverage. Today’s daily candle is
             used only after 4 PM IST.
           </p>
           <p className="mt-2 text-xs text-slate-400">
-            Keep this tab visible. Quotes are fetched only for current daily
-            patterns or a share you recheck.
+            Keep this tab visible for this scan. To close the app while it runs, choose Swing scan in <a className="underline text-teal-200" href="/niftydesk/research">Server scans</a> instead.
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
             <button
@@ -604,8 +604,7 @@ export default function SwingPage() {
           </div>
           <ScanRunStatus busy={busy && !!controller.current} progress={progress} summary={scanSummary}/>
           <p className="mt-3 text-sm text-slate-400">
-            Your quantity and loss planning are manual. The existing paper
-            journal keeps its own rules; it does not hide the plans shown here.
+            Viewing a plan never records a trade. The paper journal checks your risk limits separately.
           </p>
           <AutoScanControl
             mode="SWING"
@@ -655,6 +654,11 @@ export default function SwingPage() {
             ← Back to radar
           </button>
           <h2 className="text-xl font-semibold">Review {selected}</h2>
+          <div className="mt-3 rounded-xl bg-slate-900 p-4" role="status">
+            {busy ? "Checking data…" : !clock || !setup || blocked.length ?
+              <><strong className="text-amber-200">WAIT · No paper entry</strong><p className="mt-1 text-sm">{blocked[0] || "Recheck daily data and the quote."}</p></> :
+              <strong className="text-teal-200">Checks passed · Review the paper entry below</strong>}
+          </div>
           {autoScan.enabled && (
             <p className="mt-2 text-xs text-slate-400">
               Auto scan is paused while you review. Return to radar to resume.
@@ -720,7 +724,7 @@ export default function SwingPage() {
           )}
           <details className="mt-5 rounded-xl border border-slate-700 p-4">
             <summary className="cursor-pointer text-sm font-semibold">
-              Optional rule-based paper entry
+              Paper entry · Review all checks
             </summary>
             <p className="mt-3 text-xs text-slate-400">
               This older journal keeps its original sizing and published-fee

@@ -1,3 +1,4 @@
+import {notifyPhone} from './verificationPush';
 import {NextRequest,NextResponse} from 'next/server';
 import {alertRedis} from './goldPetalAlertStore';
 import {personalStore,personalStoreKey} from './personalStockStore';
@@ -26,6 +27,12 @@ export async function verify(req:NextRequest,op:string){
  const once=(k:string,v:string)=>alertRedis(['SET',key+k,v,'NX','EX',604800]);
  const read=async()=>{const r=await current();if(!r.ok)throw Error();return (await r.json()).job as Job|null};
  const request=(body:unknown)=>new NextRequest(req.url,{method:'POST',headers:{origin:req.nextUrl.origin},body:JSON.stringify(body)});
+ if(op==='notify'){
+ const owner=await get('owner');
+ if(owner&&owner!==id)return send({},403);
+ await notifyPhone();
+ return send({ok:true});
+ }
  if(op==='begin'){
  const prev=await read();
  if(prev&&prev.state!=='complete'&&prev.state!=='stopped')return send({error:'Unfinished scan'},409);

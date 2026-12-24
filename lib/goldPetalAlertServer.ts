@@ -728,6 +728,8 @@ export function createPetalAlerts(overrides: Partial<Runtime> = {}) {
   }
   return {
     status,
+    browserKey: async () => (await secrets()).publicKey,
+    sendBrowserAlert: send,
     connect,
     arm,
     stop,

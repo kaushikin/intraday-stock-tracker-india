@@ -78,6 +78,12 @@ self.addEventListener('push', (event) => {
   } catch {
     return;
   }
+  if (payload?.kind === 'VERIFY') {
+    if (Date.now() <= payload.expiresAt) event.waitUntil(self.registration.showNotification(
+      String(payload.title).slice(0,100), {body:String(payload.body).slice(0,1400),
+      tag:'niftydesk-verification',data:{verification:true},icon:'/icon-192.png'}));
+    return;
+  }
   if (!payload || !['TEST', 'CANDIDATE'].includes(payload.kind)) return;
   const expired =
     !Number.isFinite(payload.expiresAt) || Date.now() > payload.expiresAt;
@@ -99,6 +105,11 @@ self.addEventListener('push', (event) => {
   );
 });
 self.addEventListener('notificationclick', (event) => {
+  if (event.notification.data?.verification) {
+    event.notification.close();
+    event.waitUntil(self.clients.openWindow(self.location.origin+'/niftydesk/research#verification'));
+    return;
+  }
   if (!event.notification.data?.goldPetal) return;
   event.notification.close();
   const destination = self.location.origin + '/commodities/gold-petal';
