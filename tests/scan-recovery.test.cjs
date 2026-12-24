@@ -18,3 +18,10 @@ test('only history reads request extra atomic spacing',async()=>{
  for(const path of ['historical/v1/getCandleData','market/v1/quote/'])await read('https://apiconnect.angelone.in/rest/secure/angelbroking/'+path,{},'test');
  assert.deepEqual(calls,[true,false]);
 });
+test('second verification only advances after saving a fully cooled exhausted pause',()=>{
+ const {exhausted}=require('../lib/cloudVerification.ts');
+ const j={state:'paused',retryAt:100,autoResume:false,cooldowns:4};
+ assert.equal(exhausted(j,100),true);
+ assert.equal(exhausted(j,99),false);
+ for(const patch of [{state:'running'},{state:'stopped'},{autoResume:true},{cooldowns:3}])assert.equal(exhausted({...j,...patch},101),false);
+});

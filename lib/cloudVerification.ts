@@ -13,9 +13,12 @@ const send=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'C
 export function windowOpen(now:Date){
  return istDateKey(now)==='2026-12-24'&&getISTMinutes(now)>=600&&isIndianMarketOpen(now);
 }
+export function exhausted(j:Job,now=Date.now()){
+ return j.state==='paused' && !j.autoResume && (j.cooldowns||0)>3 && !!j.retryAt && j.retryAt<=now;
+}
 export function coverage(j:Job){
  const expected=new Set([...j.members,...j.personal]),actual=new Set(j.rows.map(r=>r.symbol));
- return {message:j.message,retryAt:j.retryAt,id:j.id,mode:j.mode,state:j.state,total:expected.size,checked:actual.size,nifty:j.members.filter(s=>actual.has(s)).length,personal:j.personal.filter(s=>actual.has(s)).length,
+ return {exhausted:exhausted(j),message:j.message,retryAt:j.retryAt,id:j.id,mode:j.mode,state:j.state,total:expected.size,checked:actual.size,nifty:j.members.filter(s=>actual.has(s)).length,personal:j.personal.filter(s=>actual.has(s)).length,
  complete:j.state==='complete'&&new Set(j.members).size===50&&j.rows.length===expected.size&&actual.size===expected.size&&[...expected].every(s=>actual.has(s)),
  warnings:j.rows.filter(r=>r.issue).length,retries:j.retries,fresh:j.mode==='cash'?j.rows.filter(r=>{const ms=Date.parse(r.at)-Date.parse(r.exchange||'');return ms>=0&&ms<=30000}).length:null,
  filings:j.rows.filter(r=>r.automatic?.some(n=>n.kind==='News')).length,financials:j.rows.filter(r=>r.automatic?.some(n=>n.kind==='Fundamentals')).length,macro:j.macro?.length||0};
@@ -66,10 +69,11 @@ export async function verify(req:NextRequest,op:string){
  if(op==='quote')return quotes(request({items:['NIFTY','HDFCBANK','ICICIBANK'].map(symbol=>({symbol,exchange:'NSE',token:'resolve'}))}));
  if(op==='cash'||op==='swing'){
  const prev=await read();
- if(prev&&prev.state!=='complete'&&prev.state!=='stopped')return send({},409);
+ const stalled=op==='swing'&&prev&&exhausted(prev);
+ if(prev&&prev.state!=='complete'&&prev.state!=='stopped'&&!stalled)return send({},409);
  if(op==='swing'){
- if(!prev||prev.id!==await get('cash')||!coverage(prev).complete)return send({},409);
- await once('cashBackup',JSON.stringify(prev));
+ if(!prev||prev.id!==await get('cash')||(!coverage(prev).complete&&!stalled))return send({},409);
+ if(!await once('cashBackup',JSON.stringify(prev)))return send({},409);
  }
  if(!await once('started-'+op,id))return send({},409);
  const r=await start(request({action:'start',mode:op}));

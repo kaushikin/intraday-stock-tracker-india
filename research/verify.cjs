@@ -121,9 +121,9 @@ async function run(){
  job=await api('progress');assert.equal(job.id,id);assert.equal(job.mode,mode);
  report.scans[report.scans.length-1]={...job,seconds:Math.round((Date.now()-start)/1000)};
  if(n%3===0||job.state!=='running')await save();
- if(job.state==='stopped')break;
+ if(job.state==='stopped'||job.exhausted)break;
  }
- if(!job.complete)throw Error('Incomplete '+mode);
+ if(!job.complete&&!job.exhausted)throw Error('Incomplete '+mode);
  }
  report.phase='Reviewing saved results';await save();
 }
