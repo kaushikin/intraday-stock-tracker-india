@@ -1,7 +1,9 @@
 "use client";
+import {entryPreview} from '@/lib/astra';
+import {AstraCard} from "@/components/Astra";
 import {useContext} from "react";
 import {NiftydeskContext} from "./WorkspaceLink";
-import { radarCandidate } from "@/lib/stockRadar";
+
 import { saveCashOutcomePlan } from "@/lib/outcomeJournal";
 import { OutcomeJournalLink } from "./OutcomeJournal";
 import ReviewDataStatus from "./ReviewDataStatus";
@@ -111,7 +113,8 @@ export default function ManualTradePlan({
     const c = evaluateManualPlan(plan.mode, Number(values.entry), Number(values.stop), Number(values.target), quantity, Number(values.brokerage), Number(values.reserve), plan.side);
     return { risk: c.totalLoss, cash: c.cash };
   });
-  const signal = referenceOnly || rechecking ? null : radarCandidate(plan,evidence,quote,now);
+
+  const simulation=sizing&&eligible&&!modified&&!referenceOnly&&!rechecking?entryPreview(plan,evidence,quote,now,Number(values.quantity),Number(values.brokerage),Number(values.reserve),risk.account):null;
   const short = plan.side === "SELL";
   return (
     <section
@@ -119,10 +122,7 @@ export default function ManualTradePlan({
       className="mt-4 rounded-xl border border-teal-800 bg-teal-950/20 p-4"
     >
       <h3 className="text-lg font-semibold">Your trade plan · {plan.symbol}</h3>
-      <div className="nd-signal"><strong>{signal ? "REVIEW · "+signal.side : "WAIT"}</strong>
-        <p>{signal?.reason || "No current qualified signal. Check the quote and chart."}</p>
-        {signal && <p>Entry ₹{signal.entry} · Stop ₹{signal.stop} · Target ₹{signal.target}</p>}
-      </div>
+      <AstraCard plan={plan} evidence={evidence} quote={quote} now={now} paused={referenceOnly||rechecking||modified}/>
       <details className="mt-3" onToggle={e=>{if(e.currentTarget.open)setSizing(true)}}><summary className="cursor-pointer py-3 font-semibold">Paper sizing · Check quantity, costs and limits</summary>
       <label className="mt-4 block text-sm font-semibold">
         Your quantity (shares)
@@ -160,6 +160,9 @@ export default function ManualTradePlan({
         totalLoss={result?.totalLoss}
         quantity={Number(values.quantity)}
       />
+      {sizing&&<p className="text-sm mt-3">{simulation?
+        "Paper simulation · Adverse fill ₹"+simulation.fill.toFixed(2)+" at 0.05% slippage rounded to tick. Estimated loss ₹"+simulation.loss.toFixed(2)+" · Target gain ₹"+simulation.reward.toFixed(2)+". Nothing recorded.":
+        "No simulated fill. Confirm trigger, data, depth, costs, risk and original levels."}</p>}
       {riskReasons.length > 0 && <p className="mt-2 text-sm text-amber-200" role="status">Account check: {riskReasons.join(" ")}</p>}
       </details>
       <ReviewDataStatus

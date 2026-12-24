@@ -10,6 +10,6 @@ test('only scheduled main workflow eligible for data; push can probe only',()=>{
 });
 test('unsigned and invalid runner requests are rejected before any broker or storage operations',async()=>{
  const {POST}=require('../app/api/niftydesk/runner/route.ts'),{NextRequest}=require('next/server');
- for(const op of ['probe','init','publish','daily','check-begin','check-stream','check-cash'])for(const authorization of ['','Bearer fake']){
+ for(const op of ['astra','probe','init','publish','daily','check-begin','check-stream','check-cash'])for(const authorization of ['','Bearer fake']){
  const res=await POST(new NextRequest('https://app.test/api/niftydesk/runner?op='+op,{method:'POST',headers:{authorization}}));assert.equal(res.status,401)}
 });

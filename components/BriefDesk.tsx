@@ -20,7 +20,7 @@ export default function BriefDesk(){
  </section>
  <section className="scanner-card space-y-3"><h2>Strategy tracker · 30 sessions</h2>
  <p>Each strategy starts with ₹10,000. One long position per day at most. Prior data selects the share, next open enters, 1 ATR stop (minimum 1%), 2R target, stop first on ties, otherwise exit at close. Estimated charges and 0.05% slippage each way.</p>
- {Object.entries(b.strategies).map(([name,v])=><details key={name}><summary>{name} · {money(v.net)} net · {v.wins} wins / {v.losses} losses</summary>
+ {Object.entries(b.strategies).map(([name,v])=><details key={name}><summary>{name} · {money(v.net)} net · {v.wins} wins / {v.losses} losses · {v.trades.length?(100*v.wins/v.trades.length).toFixed(1)+"% historical wins":"No closed trades"}</summary>
  <p>Max drawdown {money(v.drawdown)} · longest losing streak {v.lossStreak} · fees {money(v.fees)}</p>
  {v.trades.map(t=><p key={t.day}>{t.day} · {t.symbol} · {t.reason} · {money(t.net)}</p>)}
  <h3>Recent rolling results</h3>{reports.slice(index,index+10).map(r=><p key={r.at}>{r.day} {r.mode} · {money(r.strategies[name].net)}</p>)}</details>)}

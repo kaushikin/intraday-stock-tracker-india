@@ -1,4 +1,5 @@
 'use client';
+import AstraReview from './AstraReview';
 import VerificationPanel from './VerificationPanel';
 import {LivePrices,InstitutionPanel,FilingPanel} from './MarketLens';
 import {useState,useEffect} from 'react';
@@ -38,7 +39,7 @@ export default function ResearchDesk(){
  <section className="scanner-card space-y-2"><h2>Today’s observed paper outcomes · this browser</h2>
  {report?<p>{report.day} · {report.wins} wins · {report.losses} losses · {report.skipped} skipped · ₹{report.charges.toFixed(2)} charges · ₹{report.net.toFixed(2)} net</p>:<p>Journal unavailable. No totals assumed.</p>}
  <button className="underline" onClick={download}>Download daily report and latest scan</button>
- <details><summary>Research inputs and replay rules</summary><p>Eight rule-based checks. Automatic sources include RBI releases (7 days, undated zones interpreted as IST), BSE announcements via Screener (30 days), and consolidated quarters via Screener (185 days). Company pages may be cached for an hour. Unknown means no usable evidence. Add optional notes below, one per line. Use News, Macro or Fundamentals. Use * for market-wide events. Notes stay on this page and in your export. They cannot approve a trade.</p>
+ <details><summary>Research inputs and replay rules</summary><p>Twelve rule-based research and paper checks. Automatic sources include RBI releases (7 days, undated zones interpreted as IST), BSE announcements via Screener (30 days), and consolidated quarters via Screener (185 days). Company pages may be cached for an hour. Unknown means no usable evidence. Add optional notes below, one per line. Use News, Macro or Fundamentals. Use * for market-wide events. Notes stay on this page and in your export. They cannot approve a trade.</p>
  <textarea className="w-full bg-slate-900 p-2" aria-label="Dated research" placeholder="News | BEL | YYYY-MM-DDTHH:mm:ss+05:30 | https://… | Summary" onChange={e=>{try{setNotes(evidence(e.target.value));e.target.setCustomValidity('')}catch(err){setNotes([]);e.target.setCustomValidity((err as Error).message);e.target.reportValidity()}}}/>
  <p>Historical illustration per share, independent ₹10,000 accounts. First close above five prior highs per day, next open entry, prior five-bar low stop, 2R target, stop first on ties. Exit at last available bar otherwise. Estimated cash fees and 0.05% slippage each way. No portfolio aggregation or journal fills.</p></details></section>
  <input className="rounded bg-slate-900 p-3" placeholder="Find a symbol" value={search} onChange={e=>setSearch(e.target.value)}/> <label><input type="checkbox" checked={mine} onChange={e=>setMine(e.target.checked)}/> My stocks only</label>
@@ -46,11 +47,17 @@ export default function ResearchDesk(){
  <h3 className="font-semibold">{r.symbol} {r.personal?'· My stocks':''} · {r.pattern} at scan</h3>
  <p>{r.issue||r.reason}</p><FilingPanel row={r}/>
  <p className="text-xs">Angel One · {r.at} · {r.price?'₹'+r.price+' at '+r.exchange:''} {r.exchange&&now-Date.parse(r.exchange)>30000?'· STALE':''}</p>
- <details><summary>Eight checks and historical results</summary>
+ <AstraReview row={r} job={job}/>
+ <details><summary>Sources and historical results</summary>
  <p>Data · {r.history}</p><p>Flow · {r.flow}</p><p>Macro · {r.market}</p>
  {(['News','Macro','Fundamentals'] as const).map(k=>{const items=[...(r.automatic||[]),...(job.macro||[]),...notes].filter(n=>n.kind===k&&(n.symbol===r.symbol||n.symbol==='*')&&Date.parse(n.at)<=Date.parse(r.at));return <p key={k}>{k} evidence · {items.length?items.map(n=><a className="block underline my-1" key={n.source+n.at} href={n.source} target="_blank" rel="noreferrer">{notes.includes(n)?'Manual':k==='News'?'BSE via Screener':k==='Macro'?'RBI':'Screener observed'} · {n.at} · {n.note} </a>):'Unknown'}</p>})}
  <p>Strategy · {r.reason}</p><p>Risk · WAIT. Recheck quote, exposure, costs and ₹100 trade / ₹200 daily / ₹1,000 monthly limits at the paper desk.</p>
  <p>Execution · {r.replay?replayLabel(r.replay):'No intraday replay available.'}</p>
+ {r.segments&&<section className="space-y-2"><h4>Chronological replay · NSE cash</h4>
+ <p>Fixed five-bar breakout vs unconditional seventh-bar entry. Same stop, fees, slippage and next-open rules. Each period resets the simulated account. Historical only, using current membership.</p>
+ {!r.segments.length&&<p>Need three earlier sessions for separate periods.</p>}
+ {r.segments.map(s=><div key={s.phase}><strong>{s.phase} · {s.start} – {s.end}</strong>
+ {[s.strategy,s.baseline].map((v,i)=><p key={i}>{i?'Baseline':'Breakout'} · {v.count} trades · {v.rate===null?'No win rate':v.rate.toFixed(1)+'% wins'} · ₹{v.net.toFixed(2)} net · ₹{v.fees.toFixed(2)} fees · ₹{v.drawdown.toFixed(2)} max drawdown · {v.rejected} skipped</p>)}</div>)}</section>}
  {r.replay?.trades.map(t=><p key={t.day}>{t.day} · {t.qty} × ₹{t.entry.toFixed(2)} → ₹{t.exit.toFixed(2)} · {t.reason} · ₹{t.pnl.toFixed(2)} net</p>)}
  </details><a className="underline" href={job.mode==='swing'?'/niftydesk/swing':r.personal?'/niftydesk/personal':'/niftydesk/opportunities'}>Open desk for fresh review</a></article>)}</div>
 }

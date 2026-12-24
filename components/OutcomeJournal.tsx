@@ -1,4 +1,6 @@
 "use client";
+import {PositionMonitor} from "@/components/Astra";
+import {exitWatch} from "@/lib/astra";
 import Link from "@/components/WorkspaceLink";
 import { useEffect, useRef, useState } from "react";
 import { PaperStrategyStats } from "./PaperRiskDashboard";
@@ -611,6 +613,7 @@ export default function OutcomeJournal({view="classic"}:{view?:"classic"|"paper"
                   </p>
                 </>
               )}
+              {r.status==="OPEN"&&r.entry&&r.mode!=="OPTIONS"&&<PositionMonitor key={r.id+":"+r.revision} qty={r.entry.quantity} watch={exitWatch(r.symbol,r.side,r.mode,r.entry.price,r.plan.stop,r.plan.target,r.entry.at)}/>}
               {r.status === "OPEN" && (
                 <p className="mt-2 text-sm text-amber-200">
                   Open paper entry. Record the observed full exit to calculate

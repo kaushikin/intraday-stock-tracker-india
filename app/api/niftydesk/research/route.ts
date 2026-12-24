@@ -8,7 +8,7 @@ import {getNifty50Universe} from '@/lib/nifty50';
 import {istDateKey,getISTMinutes} from '@/lib/marketHours';
 import {personalReview} from '@/lib/personalReview';
 import {screenSwing} from '@/lib/swingStrategy';
-import {pending,status,replay,type Job,type LabRow} from '@/lib/researchLab';
+import {pending,status,replay,segments,type Job,type LabRow} from '@/lib/researchLab';
 import {POST as candles} from '@/app/api/market/candles/route';
 import {POST as daily} from '@/app/api/market/daily/route';
 import {POST as quotes} from '@/app/api/market/quote/route';
@@ -68,7 +68,11 @@ async function work(j:Job){
  const review=personalReview({symbol},{candles:{[symbol]:bars,NIFTY:idx},quotes:{[symbol]:quote},errors:quoteError?{[symbol]:[quoteError]}:{},completedAt:row.at},now,getISTMinutes(now)>=780?'AFTERNOON':'INTRADAY');
  row.issue=quoteError||review.problem||undefined;row.pattern=review.state;row.reason=review.reason||'Recheck required';
  const v=validateCandles(bars,now);
- if(!v.errors.length&&!candleContinuityProblem(v.bars,'cash'))row.replay=replay(v.bars);
+ if(!v.errors.length&&!candleContinuityProblem(v.bars,'cash')){
+ const completed=v.bars.filter(b=>Date.parse(b.time)+300000<=+now);
+ row.replay=replay(completed);
+ row.segments=segments(completed.filter(b=>istDateKey(new Date(b.time))<istDateKey(now)));
+ }
  }
  j.rows.push(row);
  }

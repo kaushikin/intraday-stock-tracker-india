@@ -1,4 +1,6 @@
 "use client";
+import {PositionMonitor} from "@/components/Astra";
+import {exitWatch} from "@/lib/astra";
 import ScanRunStatus from "@/components/ScanRunStatus";
 import ReviewDataStatus from "@/components/ReviewDataStatus";
 import { cashDataProblem } from "@/lib/reviewDataStatus";
@@ -1121,6 +1123,7 @@ function OpenPosition({
       <p className="mt-2 text-sm text-slate-400">
         Day 3 review: {p.days[2]} · time exit: {p.days[4]}, 15:20 IST
       </p>
+      <PositionMonitor qty={p.quantity} watch={exitWatch(p.setup.symbol,"BUY","SWING",p.entry,p.setup.stop,p.setup.target,p.enteredAt)}/>
       {istDateKey(now) >= p.days[4] && (
         <p className="mt-2 text-sm text-amber-200">
           Fifth session reached. Review the time-exit deadline; no exit is

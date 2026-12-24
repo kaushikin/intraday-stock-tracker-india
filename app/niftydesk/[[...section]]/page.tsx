@@ -1,3 +1,4 @@
+import {AlertList} from '@/components/Astra';
 import DeskHome from '@/components/DeskHome';
 import PaperRiskDashboard from '@/components/PaperRiskDashboard';
 import BriefDesk from '@/components/BriefDesk';
@@ -15,7 +16,7 @@ export default function NiftydeskPage({params}:{params:{section?:string[]}}){
  const path=params.section?.join('/')||'';
  switch(path){
   case '':return <DeskHome/>;
-  case 'paper':return <><PaperRiskDashboard/><OutcomeJournal key="paper" view="paper"/></>;
+  case 'paper':return <><AlertList/><PaperRiskDashboard/><OutcomeJournal key="paper" view="paper"/></>;
   case 'opportunities':return <IntradayWorkspace key="nifty-morning"/>;
   case 'afternoon':return <IntradayWorkspace key="nifty-afternoon" mode="AFTERNOON"/>;
   case 'swing':return <SwingPage/>;

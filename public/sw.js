@@ -78,6 +78,12 @@ self.addEventListener('push', (event) => {
   } catch {
     return;
   }
+  if (payload?.kind === 'ASTRA') {
+    if (Date.now() <= payload.expiresAt) event.waitUntil(self.registration.showNotification(
+      String(payload.title).slice(0,100), {body:String(payload.body).slice(0,400),
+      tag:'astra-'+String(payload.tag).slice(0,36),data:{astra:true},icon:'/icon-192.png'}));
+    return;
+  }
   if (payload?.kind === 'VERIFY') {
     if (Date.now() <= payload.expiresAt) event.waitUntil(self.registration.showNotification(
       String(payload.title).slice(0,100), {body:String(payload.body).slice(0,1400),
@@ -105,6 +111,11 @@ self.addEventListener('push', (event) => {
   );
 });
 self.addEventListener('notificationclick', (event) => {
+  if (event.notification.data?.astra) {
+    event.notification.close();
+    event.waitUntil(self.clients.openWindow(self.location.origin+'/niftydesk/paper#astra'));
+    return;
+  }
   if (event.notification.data?.verification) {
     event.notification.close();
     event.waitUntil(self.clients.openWindow(self.location.origin+'/niftydesk/research#verification'));

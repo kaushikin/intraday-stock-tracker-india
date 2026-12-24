@@ -5,8 +5,8 @@ const bars=Array.from({length:7},(_,i)=>({time:new Date(Date.parse('2026-12-22T0
 test('simulation needs a later bar, includes costs and treats simultaneous stop and target as loss',()=>{
  assert.equal(replay(bars.slice(0,6)).trades.length,0);
  const t=replay(bars).trades[0];assert.equal(t.entered,bars[6].time);assert.equal(t.reason,'Stop');assert.ok(t.fees>0&&t.pnl<0&&t.pnl>=-100&&t.qty*t.entry<10000);
- const win=replay([...bars.slice(0,6),{...bars[6],low:101}]);assert.equal(win.wins,1);
- assert.equal(replay([...bars.slice(0,6),{...bars[6],open:300}]).rejected,1);
+ const win=replay([...bars.slice(0,6),{...bars[6],low:101,close:104}]);assert.equal(win.wins,1);
+ assert.equal(replay([...bars.slice(0,6),{...bars[6],open:300,high:305}]).rejected,1);
 });
 test('a stalled run keeps completed symbols and excludes duplicate work',()=>{
  const j={symbols:['A','B','C'],rows:[{symbol:'B'}],state:'running',updated:1};

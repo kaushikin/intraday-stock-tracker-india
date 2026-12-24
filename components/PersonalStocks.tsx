@@ -1,4 +1,5 @@
 'use client';
+import {Allocation} from "@/components/Astra";
 import { useEffect, useRef, useState } from 'react';
 import { personalBook, personalItems, type PersonalBook, type PersonalStock } from '@/lib/personalStocks';
 import { fetchScannerData, type ScannerData, type ScanProgress } from '@/lib/scannerFeed';
@@ -50,6 +51,7 @@ export default function PersonalStocks() {
       <p className="text-xs text-slate-400 sm:col-span-3">Leave both holding fields blank for watchlist only. Saving an existing symbol updates its holding fields.</p><button className="scanner-primary" disabled={!book||saving||busy}>Save share</button></form></details>
     {!book&&!error&&<p className="mt-3">Loading personal list…</p>}{book?.items.length===0&&<p className="mt-3">No personal shares saved yet. Add a symbol above.</p>}
   </section>
+  {book&&<Allocation items={book.items}/>}
   <section className="grid gap-4 md:grid-cols-2">{book?.items.map(item=>{const r=now?personalReview(item,data,now,mode,paused||busy):null;return <article key={item.symbol} aria-label={`${item.symbol} personal stock`} className="scanner-card min-w-0">
     <div className="flex items-start justify-between gap-2"><h3 className="text-lg font-semibold">{item.symbol}</h3><span className="text-xs text-amber-200">{r?.state==='BUY_REVIEW'?'REVIEW · BUY':r?.state==='BEARISH_REVIEW'?'REVIEW · SELL':r?.avoid?'AVOID':'WAIT'}</span></div>
     <p className="mt-2 text-sm">{item.quantity?`${item.quantity} shares · Average ${money(item.averagePrice)}`:'Watchlist only · no holding quantity supplied'}</p>

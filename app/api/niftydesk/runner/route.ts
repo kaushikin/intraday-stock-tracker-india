@@ -1,3 +1,4 @@
+import {pollWatches} from '@/lib/astraServer';
 import {verify} from '@/lib/cloudVerification';
 import {NextRequest,NextResponse} from 'next/server';
 import {runnerAuth} from '@/lib/runnerAuth';
@@ -16,6 +17,7 @@ export async function POST(req:NextRequest){
  if(!await runnerAuth(req.headers.get('authorization'),op==='probe'))return send({error:'Unauthorized'},401);
  if(op==='probe')return send({ready:true});
  try{
+ if(op==='astra'){await pollWatches();return send({ok:true})}
  if(op?.startsWith('check-'))return await verify(req,op.slice(6));
  const day=istDateKey(),session=getIndianMarketStatus(),minutes=getISTMinutes();
  if(!verifiedSession(day)||!((session==='BEFORE_OPEN'&&minutes>=420)||(session==='AFTER_CLOSE'&&minutes>=960)))return send({error:'Outside research window'},409);

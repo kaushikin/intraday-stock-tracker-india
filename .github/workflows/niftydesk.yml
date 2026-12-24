@@ -1,6 +1,7 @@
 name: NiftyDesk private research
 on:
   schedule:
+    - cron: '2-57/5 3-9 * * 1-5'
     - cron: '30 4 24 12 *'
     - cron: '45 2 * * 1-5'
     - cron: '45 10 * * 1-5'
@@ -11,9 +12,24 @@ permissions:
   contents: read
   id-token: write
 concurrency:
-  group: private-niftydesk-research
+  group: ${{ github.event.schedule == '2-57/5 3-9 * * 1-5' && 'astra-alerts' || 'private-niftydesk-research' }}
   cancel-in-progress: false
 jobs:
+  alerts:
+    if: github.event.schedule == '2-57/5 3-9 * * 1-5'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check enabled private alerts
+        run: |
+          node --input-type=module <<'JS'
+          const u=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL)
+          u.searchParams.set('audience','niftydesk-private-research-v1')
+          const auth=await fetch(u,{redirect:'error',headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}})
+          if(!auth.ok)process.exit(1)
+          const r=await fetch('https://intraday-stock-tracker-india.vercel.app/api/niftydesk/runner?op=astra',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+(await auth.json()).value}})
+          if(!r.ok)process.exit(1)
+          JS
   verify:
     if: github.event.schedule == '30 4 24 12 *' || github.event_name == 'push'
     runs-on: ubuntu-24.04
@@ -34,7 +50,7 @@ jobs:
           umask 077
           node research/verify.cjs > "$RUNNER_TEMP/verification.log" 2>&1
   research:
-    if: github.event.schedule != '30 4 24 12 *'
+    if: github.event.schedule != '30 4 24 12 *' && github.event.schedule != '2-57/5 3-9 * * 1-5'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
