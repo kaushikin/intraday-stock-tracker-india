@@ -128,7 +128,7 @@ test("one scan separates a real Buy pattern from data issues; details open witho
   assert.match(el.textContent, /Full scan completed · 50\/50 shares checked/);
   assert.match(
     el.querySelector('article[aria-label="SBIN scan result"]').textContent,
-    /Buy candidate/,
+    /REVIEW · BUY/,
   );
   assert.equal(el.querySelectorAll("#scanner-results article").length, 1);
   assert.match(el.textContent, /49 need fresh or usable data/);
@@ -162,7 +162,7 @@ test("quote expiry removes current radar status and old saved reports never rest
   assert.match(el.textContent, /1 to review/);
   currentTime += 31000;
   await act(async () => ticks.forEach((fn) => fn()));
-  assert.match(el.textContent, /Wait · refresh quote/);
+  assert.match(el.textContent, /WAIT · Refresh quote/);
   assert.equal(el.querySelectorAll("#scanner-results article").length, 1);
   const restored = await mount(t);
   assert.match(restored.textContent, /Saved scan · reference only/);
@@ -183,13 +183,15 @@ test("all shares remain searchable, results paginate and empty search is explici
   await search(el, "");
   assert.equal(el.querySelectorAll("#scanner-results article").length, 8);
 });
-test("existing optional journal settings still validate minimum reserves", async (t) => {
+test("invalid optional reserves show a warning without blocking signal scans", async (t) => {
   const el = await mount(t);
   await change(el, "Execution reserve floor (₹, min 5)", "4.99");
-  assert.equal(button(el, "Scan Nifty 50").disabled, true);
+  assert.equal(button(el, "Scan Nifty 50").disabled, false);
+  assert.match(el.textContent,/optional sizing example uses defaults/);
   await change(el, "Execution reserve floor (₹, min 5)", "5");
   await change(el, "Tax-rounding reserve (₹, min 1)", "0.99");
-  assert.equal(button(el, "Scan Nifty 50").disabled, true);
+  assert.equal(button(el, "Scan Nifty 50").disabled, false);
+  assert.match(el.textContent,/optional sizing example uses defaults/);
   await change(el, "Tax-rounding reserve (₹, min 1)", "1");
   assert.equal(button(el, "Scan Nifty 50").disabled, false);
 });
@@ -375,7 +377,7 @@ test("short radar uses its own bearish strategy and exact chart levels; editing 
   await click(el, "Scan Nifty 50");
   await click(el, "Short 1");
   assert.equal(el.querySelectorAll("#scanner-results article").length, 1);
-  assert.match(el.querySelector("article").textContent, /Short candidate/);
+  assert.match(el.querySelector("article").textContent, /REVIEW · SELL/);
   await click(el, "View plan SBIN");
   await change(el, "Your quantity (shares)", "10");
   await change(el, "Round-trip brokerage (₹)", "0");
@@ -431,7 +433,7 @@ test("afternoon scan shows cost WAIT, saves only an explicit plan, deduplicates 
   assert.doesNotMatch(el.textContent, /Optional rule-based paper journal/);
   assert.ok(button(el, "Start auto"));
   await click(el, "Scan Nifty 50");
-  assert.match(el.textContent, /Buy candidate/);
+  assert.match(el.textContent, /REVIEW · BUY/);
   assert.ok(localStorage.getItem("scanner_afternoon_last_report_v1"));
   await click(el, "View plan SBIN");
   await change(el, "Your quantity (shares)", "10");

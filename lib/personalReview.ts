@@ -2,7 +2,7 @@ import type { PersonalStock } from './personalStocks';
 import type { ScannerData } from './scannerFeed';
 import type { IntradayMode } from './intradaySession';
 import { intradayPlanDetails } from './planAssessment';
-import { radarCandidate } from './stockRadar';
+import { radarCandidate, radarWindow } from './stockRadar';
 import { quoteProblem } from './marketDataQuality';
 import { getIndianMarketStatus } from './marketHours';
 export function personalReview(item: PersonalStock, data: ScannerData | null, now: Date, mode: IntradayMode, paused = false) {
@@ -14,5 +14,5 @@ export function personalReview(item: PersonalStock, data: ScannerData | null, no
   const reason = !data ? 'Not checked. Run a feed check.' : paused ? problem : getIndianMarketStatus(now) !== 'OPEN' ? 'Market closed. Prices and chart levels are references only.' : problem || candidate?.reason || details.evidence.reasons.join(' ') || 'No qualified setup. Wait for a fresh pattern.';
   const price = quote && Number.isFinite(quote.price) && quote.price > 0 ? quote.price : undefined;
   const grossPnl = price !== undefined && item.quantity && item.averagePrice ? (price-item.averagePrice)*item.quantity : undefined;
-  return { state, reason, problem, candidate, details, quote, price, grossPnl };
+  return { state, avoid:!!data && !problem && radarWindow(mode,now) && !details.evidence.qualified, reason, problem, candidate, details, quote, price, grossPnl };
 }

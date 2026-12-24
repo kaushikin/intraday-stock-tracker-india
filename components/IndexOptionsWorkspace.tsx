@@ -1,4 +1,6 @@
 "use client";
+import {useContext} from "react";
+import {NiftydeskContext} from "./WorkspaceLink";
 import { useEffect, useRef, useState } from "react";
 import ScanModeSwitch from "./ScanModeSwitch";
 import TradePlanChart from "./TradePlanChart";
@@ -10,7 +12,7 @@ import { affordableQuantity, paperRiskReasons } from "@/lib/paperRisk";
 import { optionMath } from "@/lib/indexOptions";
 import { OutcomeJournalLink } from "./OutcomeJournal";
 import {
-  assessOption,
+  assessOption, optionMarketChecks,
   snapshotProblem,
   optionDataProblem,
   underlyingDataProblem,
@@ -53,7 +55,8 @@ const button =
 const inputClass =
   "mt-2 w-full min-w-0 rounded-xl border border-slate-600 bg-slate-950 px-3 py-3 text-white";
 export default function IndexOptionsWorkspace() {
-  const risk = usePaperRisk();
+  const [sizing,setSizing]=useState(!useContext(NiftydeskContext));
+  const risk = usePaperRisk(sizing);
   const [index, setIndex] = useState<OptionIndex>("NIFTY"),
     [kind, setKind] = useState<OptionKind>("CE");
   const [snapshot, setSnapshot] = useState<OptionsSnapshot | null>(null),
@@ -199,8 +202,9 @@ export default function IndexOptionsWorkspace() {
   const check =
       snapshot?.selected && now ? assessOption(snapshot, p, now) : null,
     selected = snapshot?.selected;
+  const market = snapshot && selected && now && !busy && !guard.paused ? optionMarketChecks(snapshot,now) : null;
   const riskReasons = paperRiskReasons(risk.account, check?.math?.totalLoss, check?.math ? check.math.premium + Math.max(check.math.stopFees.total, check.math.targetFees.total) + p.reserve : undefined, risk.error);
-  const riskOK = riskReasons.length === 0;
+  const riskOK = sizing && riskReasons.length === 0;
   const sizedUnits = selected ? affordableQuantity(risk.account, selected.contract.lotSize, Math.min(selected.contract.lotSize * 100, selected.contract.freezeUnits - 1), quantity => {
     const c = optionMath(selected.contract, { ...p, lots: quantity / selected.contract.lotSize });
     return { risk: c.totalLoss, cash: c.premium + Math.max(c.stopFees.total, c.targetFees.total) + p.reserve };
@@ -472,7 +476,7 @@ export default function IndexOptionsWorkspace() {
             ← Back to contracts
           </button>
           <h2 className="mt-4 text-xl font-semibold">
-            Buy {selected.contract.kind} ·{" "}
+            Contract · {selected.contract.kind} ·{" "}
             {selected.contract.strike.toLocaleString("en-IN")}
           </h2>
           <p className="mt-1 break-words text-sm text-slate-300">
@@ -515,6 +519,10 @@ export default function IndexOptionsWorkspace() {
             }
             disabled={unavailable}
           />
+          <div className="nd-signal"><strong>{market?.ok ? "REVIEW · BUY "+selected.contract.kind : market?.reasons.length===1 && market.reasons[0]==="Index trend currently favours the other option type." ? "AVOID" : "WAIT"}</strong>
+            <p>{market?.reasons[0] || (market?.ok ? "Contract and trend checked. Confirm premium levels separately." : "Refresh the contract.")}</p>
+          </div>
+          <details onToggle={e=>{if(e.currentTarget.open)setSizing(true)}}><summary className="cursor-pointer py-3 font-semibold">Paper sizing · Check lots, costs and account limits</summary>
           <TradeDecisionCard
             action={check?.ok && !guard.paused && riskOK ? "BUY" : "WAIT"}
             optionKind={selected.contract.kind}
@@ -538,6 +546,7 @@ export default function IndexOptionsWorkspace() {
             {!sizedUnits && <p className="mt-2 text-amber-200">WAIT · even one whole lot does not fit, or premium inputs are incomplete. Do not change the stop merely to fit.</p>}
           </div>
 
+          </details>
           <details className="mt-4 text-sm">
             <summary className="cursor-pointer py-2 text-teal-200">
               Why this direction?
@@ -688,7 +697,7 @@ export default function IndexOptionsWorkspace() {
               onChange={(e) => setAck(e.target.checked)}
               className="mt-1 h-5 w-5 shrink-0"
             />
-            I reviewed the premium levels, expiry, costs and event risk. Save as
+            {!sizing && "Open Paper sizing above to check lots before saving. "}I reviewed the premium levels, expiry, costs and event risk. Save as
             a paper plan only.
           </label>
           <button

@@ -52,6 +52,6 @@ export default function ResearchDesk(){
  <p>Strategy · {r.reason}</p><p>Risk · WAIT. Recheck quote, exposure, costs and ₹100 trade / ₹200 daily / ₹1,000 monthly limits at the paper desk.</p>
  <p>Execution · {r.replay?replayLabel(r.replay):'No intraday replay available.'}</p>
  {r.replay?.trades.map(t=><p key={t.day}>{t.day} · {t.qty} × ₹{t.entry.toFixed(2)} → ₹{t.exit.toFixed(2)} · {t.reason} · ₹{t.pnl.toFixed(2)} net</p>)}
- </details><a className="underline" href={job.mode==='swing'?'/niftydesk/swing':r.personal?'/niftydesk/personal':'/niftydesk'}>Open desk for fresh review</a></article>)}</div>
+ </details><a className="underline" href={job.mode==='swing'?'/niftydesk/swing':r.personal?'/niftydesk/personal':'/niftydesk/opportunities'}>Open desk for fresh review</a></article>)}</div>
 }
 function replayLabel(r:{wins:number,losses:number,net:number,rejected:number}){return 'Simulation only · '+r.wins+' wins · '+r.losses+' losses · '+r.rejected+' risk vetoes · ₹'+r.net.toFixed(2)+' net'}

@@ -244,7 +244,7 @@ export default function IntradayWorkspace({
   }, []);
   const run = useCallback(
     async (symbol?: string) => {
-      if (controller.current || !config.value || document.hidden) return;
+      if (controller.current || document.hidden) return;
       const abort = new AbortController();
       controller.current = abort;
       setBusy(true);
@@ -300,7 +300,7 @@ export default function IntradayWorkspace({
             universe,
             data,
             startedAt,
-            config: { ...config.value },
+            config: { ...(config.value ?? DEFAULT_SCAN_CONFIG) },
           };
           const evaluatedAt = new Date();
           setSnapshot(next);
@@ -519,6 +519,7 @@ export default function IntradayWorkspace({
             ? ("DATA" as const)
             : ("WAIT" as const),
       needsRecheck: !c && !!earlier,
+      failedSetup: !!now && intradayWindow(mode, now) && !dataProblem && !d?.evidence.dataProblem && d?.evidence.qualified===false,
       reason:
         c?.reason ||
         (earlier
@@ -634,7 +635,7 @@ export default function IntradayWorkspace({
 
           {config.error && (
             <p role="alert" className="mt-2 text-sm text-amber-200">
-              Review budget settings: {config.error}
+              Market scan available. The optional sizing example uses defaults until you fix these settings. {config.error}
             </p>
           )}
           <p className="mt-1 text-xs text-teal-200">
@@ -660,7 +661,7 @@ export default function IntradayWorkspace({
           <div className="mt-4 flex flex-wrap gap-3">
             <button
               className={button}
-              disabled={busy || !config.value}
+              disabled={busy}
               onClick={() => void run()}
             >
               {busy

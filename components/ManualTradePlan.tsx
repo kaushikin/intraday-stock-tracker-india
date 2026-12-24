@@ -1,4 +1,7 @@
 "use client";
+import {useContext} from "react";
+import {NiftydeskContext} from "./WorkspaceLink";
+import { radarCandidate } from "@/lib/stockRadar";
 import { saveCashOutcomePlan } from "@/lib/outcomeJournal";
 import { OutcomeJournalLink } from "./OutcomeJournal";
 import ReviewDataStatus from "./ReviewDataStatus";
@@ -44,7 +47,8 @@ export default function ManualTradePlan({
 }) {
   now = useReviewTime(now);
   const guard = useReviewGuard(evidence?.checkedAt);
-  const risk = usePaperRisk();
+  const [sizing,setSizing]=useState(!useContext(NiftydeskContext));
+  const risk = usePaperRisk(sizing);
   referenceOnly = referenceOnly || guard.paused;
   const latest = useRef({
     referenceOnly,
@@ -102,11 +106,12 @@ export default function ManualTradePlan({
   );
   const [paperMessage, setPaperMessage] = useState("");
   const riskReasons = paperRiskReasons(risk.account, result?.totalLoss, result?.cash, risk.error);
-  const eligible = decision.pass && riskReasons.length === 0;
+  const eligible = sizing && decision.pass && riskReasons.length === 0;
   const sizedQuantity = affordableQuantity(risk.account, 1, 100000, quantity => {
     const c = evaluateManualPlan(plan.mode, Number(values.entry), Number(values.stop), Number(values.target), quantity, Number(values.brokerage), Number(values.reserve), plan.side);
     return { risk: c.totalLoss, cash: c.cash };
   });
+  const signal = referenceOnly || rechecking ? null : radarCandidate(plan,evidence,quote,now);
   const short = plan.side === "SELL";
   return (
     <section
@@ -114,6 +119,11 @@ export default function ManualTradePlan({
       className="mt-4 rounded-xl border border-teal-800 bg-teal-950/20 p-4"
     >
       <h3 className="text-lg font-semibold">Your trade plan · {plan.symbol}</h3>
+      <div className="nd-signal"><strong>{signal ? "REVIEW · "+signal.side : "WAIT"}</strong>
+        <p>{signal?.reason || "No current qualified signal. Check the quote and chart."}</p>
+        {signal && <p>Entry ₹{signal.entry} · Stop ₹{signal.stop} · Target ₹{signal.target}</p>}
+      </div>
+      <details className="mt-3" onToggle={e=>{if(e.currentTarget.open)setSizing(true)}}><summary className="cursor-pointer py-3 font-semibold">Paper sizing · Check quantity, costs and limits</summary>
       <label className="mt-4 block text-sm font-semibold">
         Your quantity (shares)
         <input
@@ -151,6 +161,7 @@ export default function ManualTradePlan({
         quantity={Number(values.quantity)}
       />
       {riskReasons.length > 0 && <p className="mt-2 text-sm text-amber-200" role="status">Account check: {riskReasons.join(" ")}</p>}
+      </details>
       <ReviewDataStatus
         now={now}
         feedTime={quote?.exchangeTime}
@@ -419,7 +430,7 @@ export default function ManualTradePlan({
             Save paper plan
           </button>
           <p className="mt-2 text-xs text-slate-400">
-            {eligible
+            {!sizing ? "Open Paper sizing above to check your quantity before saving." : eligible
               ? "Records a plan only, not a fill. Review actual entry and exit yourself."
               : "Recheck until the chart, quote and after-cost checks pass. You can bookmark the share in My review list meanwhile."}
           </p>

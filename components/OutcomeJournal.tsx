@@ -334,12 +334,12 @@ function OutcomeForm({
     </form>
   );
 }
-export default function OutcomeJournal() {
+export default function OutcomeJournal({view="classic"}:{view?:"classic"|"paper"|"history"}={}) {
   const [rows, setRows] = useState<OutcomeRecord[]>([]),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
   const [mode, setMode] = useState<OutcomeMode | "ALL">("ALL"),
-    [status, setStatus] = useState("ACTIVE"),
+    [status, setStatus] = useState(view==="history"?"CLOSED":"ACTIVE"),
     [limit, setLimit] = useState(10);
   const [edit, setEdit] = useState<{
     id: string;
@@ -359,7 +359,7 @@ export default function OutcomeJournal() {
   }
   useEffect(() => {
     const m = new URLSearchParams(window.location.search).get("mode");
-    if (m && Object.hasOwn(MODE_LABELS, m)) setMode(m as OutcomeMode);
+    if (m && Object.hasOwn(MODE_LABELS, m)) {setMode(m as OutcomeMode);setStatus("ACTIVE");}
     refresh();
     window.addEventListener("storage", refresh);
     window.addEventListener(OUTCOME_EVENT, refresh);
@@ -409,7 +409,7 @@ export default function OutcomeJournal() {
         <Link href="/market" className="text-sm text-teal-200">
           ← Back to scan
         </Link>
-        <h1 className="mt-3 text-2xl font-semibold">Paper outcome journal</h1>
+        <h1 className="mt-3 text-2xl font-semibold">{view==="paper"?"Plans and open trades":view==="history"?"Trade history":"Paper outcome journal"}</h1>
         <p className="mt-2 text-sm text-slate-300">
           Save a plan → record entry → record exit and charges.
         </p>
@@ -419,7 +419,10 @@ export default function OutcomeJournal() {
           devices.
         </p>
       </div>
-      <PaperStrategyStats />
+      {view==="paper" && <details className="scanner-card"><summary>Older rule-based positions and exits</summary>
+        <div className="nd-tools mt-3"><Link href="/market#scanner-journal">Intraday journal</Link><Link href="/market/swing#swing-journal">Swing journal</Link></div>
+      </details>}
+      {view!=="paper" && <PaperStrategyStats />}
       <div className="grid grid-cols-2 gap-3">
         <label className="text-sm">
           Mode
@@ -465,6 +468,7 @@ export default function OutcomeJournal() {
           className="rounded-2xl border border-slate-700 bg-slate-900 p-4"
           aria-label="Outcome totals"
         >
+          {view==="history" && <p className="mb-3 text-sm">Win rate · {stats.closed ? ((selected.filter(r=>r.status==="CLOSED" && outcomeResult(r)!.net>0).length/stats.closed)*100).toFixed(1)+"%" : "—"} · {stats.closed} closed in this selection after charges</p>}
           <div className="grid grid-cols-2 gap-4">
             <div>
               <p className="text-xs text-slate-400">

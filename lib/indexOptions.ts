@@ -545,7 +545,7 @@ export function optionDataProblem(s: OptionsSnapshot, now: Date) {
     candleProblem(c.candles, now, 20, "option")
   );
 }
-export function assessOption(s: OptionsSnapshot, p: OptionInputs, now: Date) {
+export function optionMarketChecks(s: OptionsSnapshot, now: Date) {
   const reasons: string[] = [];
   const invalid = snapshotProblem(s);
   if (invalid) return { ok: false, reasons: [invalid], math: undefined };
@@ -595,6 +595,13 @@ export function assessOption(s: OptionsSnapshot, p: OptionInputs, now: Date) {
   const barIssue =
     validateCandles(candles, now, 5, "option").errors[0] || candleProblem(candles, now, 20, "option");
   if (barIssue) reasons.push("Option chart: " + barIssue);
+  return {ok:reasons.length===0,reasons,math:undefined};
+}
+export function assessOption(s: OptionsSnapshot, p: OptionInputs, now: Date) {
+  const market=optionMarketChecks(s,now);
+  if (!s?.selected || snapshotProblem(s)) return market;
+  const {reasons}=market;
+  const {contract:c,quote:q}=s.selected;
   let math: ReturnType<typeof optionMath> | undefined;
   try {
     math = optionMath(c, p);

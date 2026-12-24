@@ -8,7 +8,7 @@ import RadarResults from "@/components/RadarResults";
 import { OutcomeJournalLink } from "@/components/OutcomeJournal";
 import RadarPopup from "@/components/RadarPopup";
 import { useForegroundScan } from "@/hooks/useForegroundScan";
-import { radarCandidate } from "@/lib/stockRadar";
+import { radarCandidate, radarWindow } from "@/lib/stockRadar";
 import ScanModeSwitch from "@/components/ScanModeSwitch";
 import ManualTradePlan from "@/components/ManualTradePlan";
 import { validManualPlan } from "@/lib/manualTradePlan";
@@ -298,29 +298,6 @@ export default function SwingPage() {
           ...r.reasons,
         ],
       };
-    if (
-      r.status === "WATCH" &&
-      r.setup &&
-      !saved &&
-      clock &&
-      quotes[r.symbol]
-    ) {
-      const q = reviewSwingQuote(
-        r.setup,
-        quotes[r.symbol],
-        now,
-        account.riskBudget,
-        account.availableCapital,
-      );
-      if (q.allowed)
-        return {
-          ...r,
-          status: "REVIEW" as const,
-          reasons: [
-            "Current setup, quote and estimated budget pass. Event, chart and fee verification still required.",
-          ],
-        };
-    }
     return r;
   });
   const candidates = useMemo(() => {
@@ -350,6 +327,7 @@ export default function SwingPage() {
     price: quotes[r.symbol]?.price || r.close,
     time: quotes[r.symbol]?.exchangeTime,
     levels: r.reviewPlan,
+    failedSetup: !!clock && radarWindow("SWING",clock) && !r.setup && r.status==="SKIP",
     direction: candidates.some((c) => c.symbol === r.symbol)
       ? ("BUY" as const)
       : r.status === "DATA" ||
@@ -360,7 +338,7 @@ export default function SwingPage() {
     reason:
       candidates.find((c) => c.symbol === r.symbol)?.reason ||
       (r.setup
-        ? `Daily pattern: ${r.reasons[0] || "Review its trigger and validity."} Recheck the current quote before use.`
+        ? `Daily pattern · Valid on ${r.setup.validOn}. Recheck the price and trigger before use.`
         : r.reasons[0] || "No current daily pattern."),
   }));
   async function run(symbol?: string) {
@@ -654,11 +632,11 @@ export default function SwingPage() {
             ← Back to radar
           </button>
           <h2 className="text-xl font-semibold">Review {selected}</h2>
-          <div className="mt-3 rounded-xl bg-slate-900 p-4" role="status">
+          <details className="mt-3 rounded-xl bg-slate-900 p-4"><summary>Paper entry checks · Separate from market direction</summary>
             {busy ? "Checking data…" : !clock || !setup || blocked.length ?
               <><strong className="text-amber-200">WAIT · No paper entry</strong><p className="mt-1 text-sm">{blocked[0] || "Recheck daily data and the quote."}</p></> :
               <strong className="text-teal-200">Checks passed · Review the paper entry below</strong>}
-          </div>
+          </details>
           {autoScan.enabled && (
             <p className="mt-2 text-xs text-slate-400">
               Auto scan is paused while you review. Return to radar to resume.

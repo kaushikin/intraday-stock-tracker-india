@@ -1,4 +1,5 @@
 "use client";
+import { marketLabel } from "@/lib/deskSignals";
 import { useState } from "react";
 import { displayTime } from "./DataStatusPanel";
 import { PlanLevels } from "./TradeDecisionCard";
@@ -11,6 +12,7 @@ export type RadarRow = {
   direction: "BUY" | "SELL" | "WAIT" | "DATA";
   reason: string;
   needsRecheck?: boolean;
+  failedSetup?: boolean;
   levels?: { entry: number; stop: number; target: number };
 };
 export default function RadarResults({
@@ -39,14 +41,8 @@ export default function RadarResults({
     saved || busy ? { ...r, direction: "DATA" as const } : r,
   );
   const candidates = safe.filter(
-    (r) => r.direction === "BUY" || r.direction === "SELL",
+    (r) => !r.needsRecheck && (r.direction === "BUY" || r.direction === "SELL"),
   );
-  const labels = {
-    BUY: "Buy candidate",
-    SELL: "Short candidate",
-    WAIT: "Wait",
-    DATA: "Wait · data needed",
-  };
   const order = { BUY: 0, SELL: 0, WAIT: 1, DATA: 2 };
   const found = safe
     .filter(
@@ -54,7 +50,7 @@ export default function RadarResults({
         (filter === "ALL" ||
           (filter === "RADAR"
             ? r.direction === "BUY" || r.direction === "SELL"
-            : r.direction === filter)) &&
+            : !r.needsRecheck && r.direction === filter)) &&
         `${r.symbol} ${r.name}`
           .toLowerCase()
           .includes(query.toLowerCase().trim()),
@@ -93,7 +89,7 @@ export default function RadarResults({
           ? "Saved scan · reference only. Scan again for current patterns."
           : busy
             ? "Scanning · earlier results are references until the scan finishes."
-            : "Radar means a chart pattern to review. It does not mean buy or sell immediately."}
+            : "REVIEW = check the setup. WAIT = recheck later. AVOID = setup failed. SELL means a short setup. Balance and sizing are separate."}
       </p>
       <div
         className="mt-4 flex flex-wrap gap-2"
@@ -102,13 +98,13 @@ export default function RadarResults({
       >
         {[
           ["RADAR", "On radar", candidates.length],
-          ["BUY", "Buy", safe.filter((r) => r.direction === "BUY").length],
+          ["BUY", "Buy", candidates.filter((r) => r.direction === "BUY").length],
           ...(!swing
             ? [
                 [
                   "SELL",
                   "Short",
-                  safe.filter((r) => r.direction === "SELL").length,
+                  candidates.filter((r) => r.direction === "SELL").length,
                 ],
               ]
             : []),
@@ -179,11 +175,11 @@ export default function RadarResults({
                 <p className="mt-1 text-xs text-slate-400">{row.name}</p>
               </div>
               <span
-                className={`shrink-0 rounded-lg px-2 py-1 text-xs ${row.needsRecheck ? "bg-amber-950 text-amber-200" : row.direction === "BUY" ? "bg-teal-950 text-teal-200" : row.direction === "SELL" ? "bg-rose-950 text-rose-200" : row.direction === "DATA" ? "bg-amber-950 text-amber-200" : "bg-slate-800 text-slate-300"}`}
+                className={`max-w-[55%] rounded-lg px-2 py-1 text-xs ${row.needsRecheck ? "bg-amber-950 text-amber-200" : row.direction === "BUY" ? "bg-teal-950 text-teal-200" : row.direction === "SELL" ? "bg-rose-950 text-rose-200" : row.direction === "DATA" ? "bg-amber-950 text-amber-200" : "bg-slate-800 text-slate-300"}`}
               >
-                {row.needsRecheck
-                  ? "Wait · refresh quote"
-                  : labels[row.direction]}
+                {marketLabel(row.direction, row.needsRecheck, row.failedSetup)}
+
+                {row.needsRecheck && " · Refresh quote"}
               </span>
             </div>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">

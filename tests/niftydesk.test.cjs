@@ -2,7 +2,7 @@ require('./load-ts.cjs');
 const test=require('node:test'),assert=require('node:assert/strict'),React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
 const {workspaceHref,NiftydeskContext,default:WorkspaceLink}=require('../components/WorkspaceLink.tsx');
 test('workspace routes preserve mode query and external/classic destinations',()=>{
- assert.equal(workspaceHref('/market'),'/niftydesk');assert.equal(workspaceHref('/market/afternoon'),'/niftydesk/afternoon');assert.equal(workspaceHref('/market/swing'),'/niftydesk/swing');assert.equal(workspaceHref('/market/options'),'/niftydesk/options');assert.equal(workspaceHref('/outcomes?mode=OPTIONS'),'/niftydesk/journal?mode=OPTIONS');assert.equal(workspaceHref('https://www.nseindia.com/'),'https://www.nseindia.com/');assert.equal(workspaceHref('/signals'),'/signals');
+ assert.equal(workspaceHref('/market'),'/niftydesk/opportunities');assert.equal(workspaceHref('/market/afternoon'),'/niftydesk/afternoon');assert.equal(workspaceHref('/market/swing'),'/niftydesk/swing');assert.equal(workspaceHref('/market/options'),'/niftydesk/options');assert.equal(workspaceHref('/outcomes?mode=OPTIONS'),'/niftydesk/journal?mode=OPTIONS');assert.equal(workspaceHref('https://www.nseindia.com/'),'https://www.nseindia.com/');assert.equal(workspaceHref('/signals'),'/signals');
  const render=active=>renderToStaticMarkup(React.createElement(NiftydeskContext.Provider,{value:active},React.createElement(WorkspaceLink,{href:'/market/options'},'Options')));
  assert.match(render(true),/href="\/niftydesk\/options"/);assert.match(render(false),/href="\/market\/options"/);
 });

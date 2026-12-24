@@ -5,7 +5,7 @@ export const NiftydeskContext = createContext(false);
 export function workspaceHref(href: string) {
   const [path, suffix = ""] = href.split(/(?=[?#])/s, 2);
   const paths: Record<string, string> = {
-    "/market": "/niftydesk", "/market/afternoon": "/niftydesk/afternoon",
+    "/market": "/niftydesk/opportunities", "/market/afternoon": "/niftydesk/afternoon",
     "/market/swing": "/niftydesk/swing", "/market/options": "/niftydesk/options",
     "/outcomes": "/niftydesk/journal",
   };

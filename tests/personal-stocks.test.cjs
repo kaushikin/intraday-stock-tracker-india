@@ -48,8 +48,8 @@ test('personal phone workspace loads, scans, expires, edits with revision protec
  t.after(async()=>{await act(async()=>root.unmount());global.Date=RealDate;global.fetch=oldFetch;feed.fetchScannerData=original;dom.window.close();});
  const button=text=>[...el.querySelectorAll('button')].find(b=>b.textContent===text);
  await act(async()=>root.render(React.createElement(Component)));assert.match(el.textContent,/2 shares/);assert.match(el.textContent,/Watchlist only/);assert.equal(scans,0);
- await act(async()=>Simulate.click(button('Check my stocks')));assert.equal(scans,1);assert.match(el.textContent,/Buy review/);assert.match(el.textContent,/Indicative holding P\/L/);assert.match(el.textContent,/Full scan completed · 2\/2 shares checked. 1 with data errors/);
- await act(async()=>{clock+=31000;await new Promise(r=>setTimeout(r,1100))});assert.doesNotMatch(el.querySelector('[aria-label="SBIN personal stock"]').textContent,/Buy review/);assert.match(el.textContent,/stale/);
+ await act(async()=>Simulate.click(button('Check my stocks')));assert.equal(scans,1);assert.match(el.textContent,/REVIEW · BUY/);assert.match(el.textContent,/Indicative holding P\/L/);assert.match(el.textContent,/Full scan completed · 2\/2 shares checked. 1 with data errors/);
+ await act(async()=>{clock+=31000;await new Promise(r=>setTimeout(r,1100))});assert.doesNotMatch(el.querySelector('[aria-label="SBIN personal stock"]').textContent,/REVIEW · BUY/);assert.match(el.textContent,/stale/);
  await act(async()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});assert.match(el.textContent,/Paused/);
  await act(async()=>Simulate.click(button('Edit holding')));const fields=el.querySelectorAll('form input');await act(async()=>Simulate.change(fields[1],{target:{value:'3'}}));await act(async()=>Simulate.submit(el.querySelector('form')));assert.equal(writes,1);assert.equal(book.items.find(i=>i.symbol==='SBIN').quantity,3);
  assert.equal(localStorage.getItem('manual_outcome_journal_v1'),'saved-journal-sentinel');assert.equal(localStorage.getItem('paper_book_v1'),'existing-paper-sentinel');
