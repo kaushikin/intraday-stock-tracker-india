@@ -1,3 +1,4 @@
+import {throttleDelay} from '@/lib/scanRecovery';
 import {macroResearch,stockResearch,institutional} from '@/lib/automatedResearch';
 import {NextRequest,NextResponse} from 'next/server';
 import {waitUntil} from '@vercel/functions';
@@ -23,13 +24,15 @@ async function save(job:Job,expected:string){
  return await alertRedis(['EVAL',"local x=redis.call('GET',KEYS[1]); if (x and cjson.decode(x).lease or '')~=ARGV[1] then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',86400);return 1",1,key(),expected,JSON.stringify(job)])===1;
 }
 export async function GET(){try{return send({job:await read()})}catch{return send({error:'Scan storage unavailable. Recheck shortly.'},503)}}
-class Hold extends Error{constructor(message:string,public delay=0){super(message)}}
+class Hold extends Error{constructor(message:string,public delay=0,public auto=false){super(message)}}
 async function batch(route:(req:NextRequest)=>Promise<Response>,body:unknown,j:Job){
  for(let i=0;;i++){
  try{
  const res=await route(new NextRequest('https://localhost/api/market',{method:'POST',body:JSON.stringify(body)}));
  const d=await res.json(),errors=[...(d.errors||[]),d];
  const blocked=errors.find(e=>e.retryAfterMs>0||[401,403,429].includes(e.providerStatus)||/LIMIT|AUTH|ACCESS|TRACKING|rate.?limit|too many requests|session expired/i.test([e.code,e.error].join(' ')));
+ const wait=throttleDelay(blocked||d,res.status);
+ if(wait)throw new Hold('Angel One cooldown. Saved progress is preserved.',wait,true);
  if(blocked||[401,403,429].includes(res.status))throw new Hold('Angel access or request budget paused. Check Data health.',Math.max(60000,Number(blocked?.retryAfterMs)||0));
  if(!res.ok||!d.success||errors.some(e=>e.retryable||/timed out|network/i.test(e.error||'')))throw Error();
  return d;
@@ -50,7 +53,7 @@ async function work(j:Job){
  if(await save(j,j.lease))await fetch('https://intraday-stock-tracker-india.vercel.app/api/niftydesk/research',{method:'POST',redirect:'error',headers:{cookie:'app_auth='+process.env.APP_AUTH_TOKEN,origin:'https://intraday-stock-tracker-india.vercel.app','Content-Type':'application/json'},body:JSON.stringify({action:'resume',id:j.id,continuation:j.lease}),signal:AbortSignal.timeout(15000)});
  return;
  }
- const symbols=pending(j).slice(0,2);
+ const symbols=pending(j).slice(0,1);
  if((await read())?.lease!==j.lease)return;
  const [h,automatic]=await Promise.all([history(symbols),Promise.all(symbols.map(stockResearch))]);
  const q=swing?null:await batch(quotes,{items:symbols.map(symbol=>({symbol,exchange:'NSE',token:'resolve'}))},j);
@@ -79,7 +82,26 @@ async function work(j:Job){
  if(!await save(j,j.lease))return;
  }
  j.state='complete';j.message='All shares checked. Review data warnings separately.';
- }catch(e){j.state='paused';j.message=e instanceof Hold?e.message:'Scan interrupted. Resume from the last saved batch.';if(e instanceof Hold&&e.delay)j.retryAt=Date.now()+e.delay}
+ }catch(e){
+ j.state='paused';j.message=e instanceof Hold?e.message:'Scan interrupted. Resume from the last saved share.';
+ if(e instanceof Hold&&e.delay)j.retryAt=Date.now()+e.delay;
+ if(e instanceof Hold&&e.auto){
+ j.cooldowns=(j.cooldowns||0)+1;
+ j.autoResume=j.cooldowns<=3;
+ if(j.autoResume){
+ j.retries++;j.message+=' Automatic retry after '+new Date(j.retryAt!).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST.';
+ if(!await save(j,j.lease))return;
+ if(Date.now()-start+e.delay<265000){
+ await new Promise(resolve=>setTimeout(resolve,e.delay));
+ const current=await read();
+ if(current?.lease===j.lease&&current.state==='paused'&&current.autoResume&&current.day===istDateKey())
+ await fetch('https://intraday-stock-tracker-india.vercel.app/api/niftydesk/research',{method:'POST',redirect:'error',headers:{cookie:'app_auth='+process.env.APP_AUTH_TOKEN,origin:'https://intraday-stock-tracker-india.vercel.app','Content-Type':'application/json'},body:JSON.stringify({action:'resume',id:j.id,continuation:j.lease}),signal:AbortSignal.timeout(15000)});
+ }
+ return;
+ }
+ j.message+=' Automatic retries exhausted. Check Data health before resuming.';
+ }
+ }
  await save(j,j.lease);
 }
 export async function POST(req:NextRequest){
@@ -95,7 +117,7 @@ export async function POST(req:NextRequest){
  if(old?.retryAt&&old.retryAt>Date.now())return send({error:'Wait for the displayed cooldown before retrying.'},429);
  let j:Job;
  if(action==='resume'&&old&&old.id===id&&old.state!=='complete'&&old.day===istDateKey()){
- j={...old,state:'running',message:'Resuming saved list',lease,retryAt:undefined};
+ j={...old,state:'running',message:'Resuming saved list',lease,retryAt:undefined,autoResume:false};
  }else if(action==='start'&&['cash','swing'].includes(mode)){
  const u=await getNifty50Universe(),members=u.members.map(m=>m.symbol),personal=(await personalStore.read()).items.map(i=>i.symbol);
  if(u.asOf!==istDateKey()||new Set(members).size!==50)throw Error();

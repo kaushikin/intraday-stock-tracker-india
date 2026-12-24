@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import {petalAlerts,validSubscription} from './goldPetalAlertServer';
 import {alertRedis} from './goldPetalAlertStore';
 import {personalStoreKey} from './personalStockStore';
@@ -34,11 +35,13 @@ export async function registerPhone(input:unknown){
 export async function notifyPhone(){
  const key=prefix();
  const raw=await alertRedis(['GET',key+'phone']);
- if(!raw)return;
+ if(!raw){await alertRedis(['SET',key+'delivery','No phone registered for this report','NX','EX',86400]);return;}
  const report=JSON.parse(await alertRedis(['GET',key+'result'])||'null') as Report|null;
  if(!await alertRedis(['SET',key+'delivery','Sending','NX','EX',86400]))return;
  try{
- await petalAlerts.sendBrowserAlert(JSON.parse(raw),{kind:'VERIFY',title:'NiftyDesk · 10 AM · '+(report?.phase.startsWith('Verified')?'Verified':'Review needed'),body:summary(report),expiresAt:Date.now()+3600000},3600);
+ const receipt=randomUUID();
+ await alertRedis(['SET',key+'receipt',receipt,'EX',3600]);
+ await petalAlerts.sendBrowserAlert(JSON.parse(raw),{kind:'VERIFY',receipt,title:'NiftyDesk · 10 AM · '+(report?.phase.startsWith('Verified')?'Verified':'Review needed'),body:summary(report),expiresAt:Date.now()+3600000},3600);
  }catch{
  await alertRedis(['SET',key+'delivery','Push failed. Read the report here.','EX',86400]);throw Error();
  }

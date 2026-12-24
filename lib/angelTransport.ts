@@ -12,7 +12,7 @@ const ALLOWED = new Set([
 type Runtime = {
   fetcher: typeof fetch;
   pause: (ms: number, signal?: AbortSignal) => Promise<void>;
-  acquire: (signal?: AbortSignal) => Promise<void>;
+  acquire: (signal?: AbortSignal, history?:boolean) => Promise<void>;
   defer: (ms: number, signal?: AbortSignal) => Promise<void>;
 };
 export function angelPause(ms: number, signal?: AbortSignal) {
@@ -32,7 +32,7 @@ export function angelPause(ms: number, signal?: AbortSignal) {
 const defaults: Runtime = {
   fetcher: (...args) => fetch(...args),
   pause: angelPause,
-  acquire: (signal) => angelBudget.acquire(signal),
+  acquire: (signal,history) => angelBudget.acquire(signal,history),
   defer: (ms, signal) => angelBudget.defer(ms, signal),
 };
 export async function decodeAngelResponse(response: Response, label: string) {
@@ -133,7 +133,7 @@ export function createAngelReader(overrides: Partial<Runtime> = {}) {
       for (let attempt = 0; ; attempt++) {
         signal?.throwIfAborted();
         // Tracking errors are never converted into retryable broker/network errors.
-        await runtime.acquire(signal);
+        await runtime.acquire(signal,url.endsWith('/getCandleData'));
         signal?.throwIfAborted();
         try {
           const timeout = AbortSignal.timeout(7000);

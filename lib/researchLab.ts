@@ -60,7 +60,7 @@ export function segments(bars:CandleData[]){
  });
 }
 export type LabRow={segments?:ReturnType<typeof segments>,automatic?:Evidence[],symbol:string,personal:boolean,nifty:boolean,at:string,price?:number,exchange?:string,issue?:string,pattern:string,reason:string,flow:string,market:string,history:string,replay?:ReturnType<typeof replay>};
-export type Job={institutions?:ReturnType<typeof import('./marketLens').flows>,macro?:Evidence[],id:string,day:string,mode:'cash'|'swing',symbols:string[],personal:string[],members:string[],rows:LabRow[],state:'running'|'paused'|'complete'|'stopped',message:string,updated:number,lease:string,retries:number,retryAt?:number};
+export type Job={autoResume?:boolean,cooldowns?:number,institutions?:ReturnType<typeof import('./marketLens').flows>,macro?:Evidence[],id:string,day:string,mode:'cash'|'swing',symbols:string[],personal:string[],members:string[],rows:LabRow[],state:'running'|'paused'|'complete'|'stopped',message:string,updated:number,lease:string,retries:number,retryAt?:number};
 export function pending(job:Job){const done=new Set(job.rows.map(r=>r.symbol));return job.symbols.filter(s=>!done.has(s))}
 export function status(job:Job,now=Date.now()){
  return job.state==='running'&&now-job.updated>115000?'interrupted':job.state;

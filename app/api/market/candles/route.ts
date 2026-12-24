@@ -150,6 +150,7 @@ export async function POST(req: NextRequest) {
               }
             : {}),
         });
+        if(error instanceof AngelRequestError && (error.retryAfterMs>0||['AUTH','ACCESS','TRACKING_UNAVAILABLE'].includes(error.kind)))break;
       }
     }
 

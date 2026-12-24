@@ -1,0 +1,20 @@
+require('./load-ts.cjs');
+const test=require('node:test'),assert=require('node:assert/strict');
+const {throttleDelay,canRecover}=require('../lib/scanRecovery.ts');
+test('provider delays survive 200 and 403 wrappers without resuming access failures',()=>{
+ assert.equal(throttleDelay({code:'RATE_LIMIT',providerStatus:403,retryAfterMs:93000},200),95500);
+ assert.equal(throttleDelay({error:'Angel rate limit'},200),62500);
+ assert.equal(throttleDelay({code:'ACCESS',providerStatus:403},403),0);
+ assert.equal(throttleDelay({code:'AUTH'},401),0);
+});
+test('recovery is bounded and never restarts a stopped job or overrides a cooldown',()=>{
+ const job={state:'paused',retryAt:100,autoResume:true,cooldowns:1};
+ assert.equal(canRecover(job,99),false);assert.equal(canRecover(job,100),true);
+ for(const patch of [{state:'stopped'},{state:'running'},{autoResume:false},{cooldowns:4}])assert.equal(canRecover({...job,...patch},120),false);
+});
+test('only history reads request extra atomic spacing',async()=>{
+ const calls=[];
+ const read=require('../lib/angelTransport.ts').createAngelReader({acquire:async(_,history)=>calls.push(history),fetcher:async()=>Response.json({status:true,data:[]})});
+ for(const path of ['historical/v1/getCandleData','market/v1/quote/'])await read('https://apiconnect.angelone.in/rest/secure/angelbroking/'+path,{},'test');
+ assert.deepEqual(calls,[true,false]);
+});

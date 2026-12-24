@@ -53,8 +53,15 @@ if #last > 0 then
   local delay = tonumber(last[2]) + 2000 - now
   if delay > wait then wait = delay; reason = 'pacing' end
 end
+-- History calls need additional spacing across Vercel instances, including repairs.
+local history = ARGV[1] == 'acquire' and ARGV[3] == 'history'
+if history then
+  local delay = -(tonumber(redis.call('ZSCORE', key, '__history__')) or 0) + 4000 - now
+  if delay > wait then wait = delay; reason = 'pacing' end
+end
 local granted = 0
 if ARGV[1] == 'acquire' and wait <= 0 then
+  if history then redis.call('ZADD',key,-now,'__history__') end
   redis.call('ZADD', key, now, ARGV[2])
   for i = 1, 3 do counts[i] = counts[i] + 1 end
   granted = 1
@@ -135,7 +142,7 @@ export function createAngelBudget(overrides: Partial<Runtime> = {}) {
   async function execute(
     mode: 'status' | 'acquire' | 'pause',
     signal?: AbortSignal,
-    delay = 0
+    delay: number | "history" = 0
   ): Promise<AngelBudgetSnapshot> {
     signal?.throwIfAborted();
     const config = runtime.config();
@@ -211,11 +218,11 @@ export function createAngelBudget(overrides: Partial<Runtime> = {}) {
         );
       if (delay > 0) await execute('pause', signal, delay);
     },
-    acquire: async (signal?: AbortSignal) => {
+    acquire: async (signal?: AbortSignal, history=false) => {
       const started = runtime.now();
       for (let checks = 0; checks < 12; checks++) {
         signal?.throwIfAborted();
-        const result = await execute('acquire', signal);
+        const result = await execute('acquire', signal, history?'history':0);
         signal?.throwIfAborted();
         if (result.granted) return;
         if (

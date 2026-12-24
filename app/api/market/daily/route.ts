@@ -1,3 +1,4 @@
+import {AngelRequestError} from "@/lib/angelErrors";
 import { adjacentSession } from "@/lib/tradingCalendar";
 import { NextRequest, NextResponse } from "next/server";
 import { getAngelCandleData } from "@/lib/angel";
@@ -95,7 +96,9 @@ export async function POST(req: NextRequest) {
         errors.push({
           symbol,
           error: e instanceof Error ? e.message : "Daily feed failed.",
+          ...(e instanceof AngelRequestError?{code:e.kind,retryAfterMs:e.retryAfterMs,providerStatus:e.httpStatus}:{}),
         });
+        if(e instanceof AngelRequestError && (e.retryAfterMs>0||['AUTH','ACCESS','TRACKING_UNAVAILABLE'].includes(e.kind)))break;
       }
     }
     return NextResponse.json({
