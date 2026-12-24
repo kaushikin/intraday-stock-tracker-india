@@ -1,4 +1,4 @@
-import {throttleDelay} from '@/lib/scanRecovery';
+import {indexBucket,reusableIndex,throttleDelay} from '@/lib/scanRecovery';
 import {macroResearch,stockResearch,institutional} from '@/lib/automatedResearch';
 import {NextRequest,NextResponse} from 'next/server';
 import {waitUntil} from '@vercel/functions';
@@ -42,10 +42,30 @@ async function batch(route:(req:NextRequest)=>Promise<Response>,body:unknown,j:J
 async function work(j:Job){
  const start=Date.now(),swing=j.mode==='swing';
  try{
- const history=async(symbols:string[])=>batch(swing?daily:candles,{symbols},j);
+ let lastHistory=0;
+ const history=async(symbols:string[])=>{
+ const spacing=j.cooldowns?10000:5500;
+ const delay=spacing-(Date.now()-lastHistory);
+ if(delay>0)await new Promise(r=>setTimeout(r,delay));
+ if((await read())?.lease!==j.lease)throw new Hold('Scan changed.');
+ lastHistory=Date.now();
+ return batch(swing?daily:candles,{symbols},j);
+ };
  if(!j.macro?.length)[j.macro,j.institutions]=await Promise.all([macroResearch(),institutional()]);
- const index=await history(['NIFTY']),idx=index.candles.NIFTY;
- if(!idx?.length||index.errors?.length)throw new Hold('Nifty history unavailable. Check Data health.',60000);
+ let bucket='',idx:import('@/contexts/AppContext').CandleData[]=[];
+ async function refreshIndex(){
+ const time=new Date(),next=indexBucket(j.mode,time);
+ if(bucket===next&&idx.length)return;
+ const cache=key()+':index:'+j.id+':'+next;
+ try{
+ const cached=JSON.parse(await alertRedis(['GET',cache])||'null');
+ if(reusableIndex(j.mode,cached,time)){idx=cached;bucket=next;return}
+ }catch{/* A cache miss still requires verified provider data. */}
+ const index=await history(['NIFTY']);idx=index.candles.NIFTY;
+ if(!idx||idx.length<2||index.errors?.length)throw new Hold('Nifty history unavailable. Check Data health.',60000);
+ bucket=next;
+ if(reusableIndex(j.mode,idx,new Date()))await alertRedis(['SET',cache,JSON.stringify(idx),'EX',swing?1800:300]).catch(()=>{});
+ }
  while(pending(j).length){
  if(j.day!==istDateKey())throw new Hold('Session date changed. Start a new scan.');
  if(Date.now()-start>150000){
@@ -53,6 +73,7 @@ async function work(j:Job){
  if(await save(j,j.lease))await fetch('https://intraday-stock-tracker-india.vercel.app/api/niftydesk/research',{method:'POST',redirect:'error',headers:{cookie:'app_auth='+process.env.APP_AUTH_TOKEN,origin:'https://intraday-stock-tracker-india.vercel.app','Content-Type':'application/json'},body:JSON.stringify({action:'resume',id:j.id,continuation:j.lease}),signal:AbortSignal.timeout(15000)});
  return;
  }
+ await refreshIndex();
  const symbols=pending(j).slice(0,1);
  if((await read())?.lease!==j.lease)return;
  const [h,automatic]=await Promise.all([history(symbols),Promise.all(symbols.map(stockResearch))]);
@@ -63,9 +84,9 @@ async function work(j:Job){
  const matches=q?.quotes?.filter((x:any)=>x.symbol===symbol)||[],quote=matches.length===1?matches[0]:undefined;
  const issue=h.errors?.find((x:any)=>x.symbol===symbol)?.error||(!bars.length?'Missing history':undefined);
  const quoteError=q?.errors?.find((x:any)=>x.symbol===symbol||x.symbols?.includes(symbol)||(!x.symbol&&!x.symbols))?.error;
- const row:LabRow={automatic:automatic[symbols.indexOf(symbol)],symbol,personal:j.personal.includes(symbol),nifty:j.members.includes(symbol),at:now.toISOString(),price:quote?.price,exchange:quote?.exchangeTime,issue,pattern:'WAIT',reason:issue||'',history:bars.length+' bars · '+(last?.time||'unavailable'),market:'Nifty '+(idx.at(-1).close>=idx.at(-2)?.close?'up':'down')+' vs preceding bar · '+idx.at(-1).time,flow:'Volume '+(last?.volume??'unknown')+' vs '+(prior?.volume??'unknown')+' prior bar'};
+ const row:LabRow={automatic:automatic[symbols.indexOf(symbol)],symbol,personal:j.personal.includes(symbol),nifty:j.members.includes(symbol),at:now.toISOString(),price:quote?.price,exchange:quote?.exchangeTime,issue,pattern:'WAIT',reason:issue||'',history:bars.length+' bars · '+(last?.time||'unavailable'),market:'Nifty '+(idx.at(-1)!.close>=idx.at(-2)!.close?'up':'down')+' vs preceding bar · '+idx.at(-1)!.time,flow:'Volume '+(last?.volume??'unknown')+' vs '+(prior?.volume??'unknown')+' prior bar'};
  if(!issue&&swing){
- const result=screenSwing(symbol,bars,idx,h.ticks[symbol],now);
+ const result=screenSwing(symbol,bars,idx as import("@/lib/swingStrategy").DailyBar[],h.ticks[symbol],now);
  row.pattern=result.status;row.reason=result.reasons.join(' ');if(result.status==='DATA')row.issue=row.reason;
  }else if(!issue){
  const review=personalReview({symbol},{candles:{[symbol]:bars,NIFTY:idx},quotes:{[symbol]:quote},errors:quoteError?{[symbol]:[quoteError]}:{},completedAt:row.at},now,getISTMinutes(now)>=780?'AFTERNOON':'INTRADAY');
@@ -117,7 +138,7 @@ export async function POST(req:NextRequest){
  if(old?.retryAt&&old.retryAt>Date.now())return send({error:'Wait for the displayed cooldown before retrying.'},429);
  let j:Job;
  if(action==='resume'&&old&&old.id===id&&old.state!=='complete'&&old.day===istDateKey()){
- j={...old,state:'running',message:'Resuming saved list',lease,retryAt:undefined,autoResume:false};
+ j={...old,state:'running',message:'Resuming saved list',lease,retryAt:undefined,autoResume:false,cooldowns:!continuation&&(old.cooldowns||0)>3?1:old.cooldowns};
  }else if(action==='start'&&['cash','swing'].includes(mode)){
  const u=await getNifty50Universe(),members=u.members.map(m=>m.symbol),personal=(await personalStore.read()).items.map(i=>i.symbol);
  if(u.asOf!==istDateKey()||new Set(members).size!==50)throw Error();

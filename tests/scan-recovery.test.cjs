@@ -25,3 +25,12 @@ test('second verification only advances after saving a fully cooled exhausted pa
  assert.equal(exhausted(j,99),false);
  for(const patch of [{state:'running'},{state:'stopped'},{autoResume:true},{cooldowns:3}])assert.equal(exhausted({...j,...patch},101),false);
 });
+test('daily checkpoint expires on session change and partial intraday history cannot qualify',()=>{
+ const {indexBucket,reusableIndex}=require('../lib/scanRecovery.ts');
+ const f=require('./swing-fixtures.cjs');
+ assert.equal(indexBucket('swing',f.now),'2026-11-30');
+ assert.equal(reusableIndex('swing',f.bars(),f.now),true);
+ assert.equal(reusableIndex('swing',f.bars(),new Date('2026-12-01T11:00Z')),false);
+ assert.equal(reusableIndex('cash',f.bars(),f.now),false);
+ assert.equal(reusableIndex('cash',[],f.now),false);
+});

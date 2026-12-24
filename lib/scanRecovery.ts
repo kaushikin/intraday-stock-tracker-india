@@ -11,3 +11,21 @@ export function canRecover(j:Job,now:number){
  return j.state==='paused'&&!!j.retryAt&&now>=j.retryAt&&!!j.autoResume&&
  (j.cooldowns||0)<=3;
 }
+
+import {candleProblem} from './marketDataQuality';
+import {dailyProblem} from './swingStrategy';
+import {completedSession} from './swingCalendar';
+import type {DailyBar} from './swingStrategy';
+import type {CandleData} from '@/contexts/AppContext';
+export function indexBucket(mode:Job['mode'], now:Date){
+ return mode==='swing'?completedSession(now):String(Math.floor(+now/300000));
+}
+export function reusableIndex(mode:Job['mode'],bars:CandleData[],now:Date) {
+ if(!Array.isArray(bars)||!bars.length)return false;
+ try{
+ if(mode==='swing')return !dailyProblem(bars as DailyBar[],now)&&
+   (bars.at(-1) as DailyBar).day===completedSession(now);
+ const last=Date.parse(bars.at(-1)!.time);
+ return !candleProblem(bars,now,300)&&last+300000<=+now&&last+600000>+now;
+ }catch{return false}
+}
