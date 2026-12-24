@@ -3,7 +3,7 @@ import {verify} from '@/lib/cloudVerification';
 import {NextRequest,NextResponse} from 'next/server';
 import {runnerAuth} from '@/lib/runnerAuth';
 import {GET as reports,POST as publish} from '../brief/route';
-import {GET as scan} from '../research/route';
+import {GET as scan,POST as restart} from '../research/route';
 import {POST as daily} from '../../market/daily/route';
 import {getNifty50Universe} from '@/lib/nifty50';
 import {personalStore} from '@/lib/personalStockStore';
@@ -17,7 +17,13 @@ export async function POST(req:NextRequest){
  if(!await runnerAuth(req.headers.get('authorization'),op==='probe'))return send({error:'Unauthorized'},401);
  if(op==='probe')return send({ready:true});
  try{
- if(op==='astra'){await pollWatches();return send({ok:true})}
+ if(op==='astra'){for(const mode of ['cash','swing']){
+ const u=new URL(req.url);u.searchParams.set('mode',mode);
+ const j=(await (await scan(new NextRequest(u))).json()).job;
+ if(j&&(j.state==='paused'||(j.state==='running'&&Date.now()-j.updated>115000)))
+ await restart(new NextRequest(u,{method:'POST',headers:{origin:u.origin},body:JSON.stringify({action:'recover',mode,id:j.id,continuation:j.lease})}));
+ }
+ await pollWatches();return send({ok:true})}
  if(op?.startsWith('check-'))return await verify(req,op.slice(6));
  const day=istDateKey(),session=getIndianMarketStatus(),minutes=getISTMinutes();
  if(!verifiedSession(day)||!((session==='BEFORE_OPEN'&&minutes>=420)||(session==='AFTER_CLOSE'&&minutes>=960)))return send({error:'Outside research window'},409);

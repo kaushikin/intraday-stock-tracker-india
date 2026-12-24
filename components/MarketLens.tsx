@@ -3,14 +3,17 @@ import {useEffect,useState} from 'react';
 import {tone} from '@/lib/marketLens';
 import type {Job,LabRow} from '@/lib/researchLab';
 import {isIndianMarketOpen} from '@/lib/marketHours';
-type Tick={symbol:string,time:number,price:number};
+import {tickWindows} from '@/lib/tickWindow';
+type Tick={preview?:string,symbol:string,time:number,price:number};
 export function LivePrices(){
  const [enabled,toggle]=useState(false),[state,setState]=useState('Paused'),[ticks,setTicks]=useState<Tick[]>([]),[now,clock]=useState(0),[filter,search]=useState('');
  useEffect(()=>{
  if(!enabled)return;
+ let observe=tickWindows();const candles=new Map<string,string>();
  let source:EventSource|undefined,retry:ReturnType<typeof setTimeout>|undefined,failures=0,last=Date.now();
  function stop(){source?.close();source=undefined;clearTimeout(retry);setTicks([])}
  function reconnect(reason:string){
+ if(reason!=="Renewing feed"){observe=tickWindows();candles.clear()}
  stop();setState(reason);const delay=reason==='Renewing feed'?1000:Math.min(60000,5000*2**Math.min(4,failures++));
  retry=setTimeout(connect,delay);
  }
@@ -27,7 +30,11 @@ export function LivePrices(){
  last=Date.now();const msg=JSON.parse(e.data);
  if(msg.end)return reconnect(msg.end);
  if(msg.state)setState(msg.state);
- if(msg.ticks){failures=0;setState('Receiving prices');setTicks(prev=>{const m=new Map(prev.map(t=>[t.symbol,t]));for(const t of msg.ticks)m.set(t.symbol,t);return Array.from(m.values()).sort((a,b)=>a.symbol.localeCompare(b.symbol))})}
+ for(const [symbol,time,price] of msg.observations||[]){
+ const bar=observe({symbol,time,price});
+ if(bar)candles.set(symbol,'Indicative 5m OHLC '+new Date(bar.start).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST · '+[bar.open,bar.high,bar.low,bar.close].join(' / '));
+ }
+ if(msg.ticks){failures=0;setState('Receiving prices');setTicks(prev=>{const m=new Map(prev.map(t=>[t.symbol,t]));for(const t of msg.ticks)m.set(t.symbol,{...t,preview:candles.get(t.symbol)});return Array.from(m.values()).sort((a,b)=>a.symbol.localeCompare(b.symbol))})}
  };
  }
  const timer=setInterval(()=>{clock(Date.now());if(source&&(!isIndianMarketOpen()||Date.now()-last>32000))reconnect('Feed paused')},1000);
@@ -39,7 +46,7 @@ export function LivePrices(){
  <button className="scanner-primary" onClick={()=>toggle(!enabled)}>{enabled?'Stop live prices':'Start live prices'}</button>
  <p>{enabled?state+' · '+fresh.length+' fresh':'Off'} · NSE cash and Nifty 50 index. Display only while visible. Recheck at the desk before a paper entry.</p>
  {enabled&&<><input className="rounded bg-slate-900 p-2" placeholder="Filter live symbols" value={filter} onChange={e=>search(e.target.value)}/>
- <div className="max-h-64 overflow-auto">{ticks.filter(t=>t.symbol.includes(filter.trim().toUpperCase())).map(t=><div className="flex justify-between gap-2 py-1" key={t.symbol}><strong>{t.symbol}</strong><span>{fresh.includes(t)?'₹'+t.price.toFixed(2):'STALE · WAIT'}</span><span>{new Date(t.time).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})} IST</span></div>)}</div></>}
+ <div className="max-h-64 overflow-auto">{ticks.filter(t=>t.symbol.includes(filter.trim().toUpperCase())).map(t=><div className="flex justify-between gap-2 py-1" key={t.symbol}><strong>{t.symbol}{t.preview&&<small className="block">{t.preview} · sampled prices only</small>}</strong><span>{fresh.includes(t)?'₹'+t.price.toFixed(2):'STALE · WAIT'}</span><span>{new Date(t.time).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})} IST</span></div>)}</div></>}
  </section>
 }
 export function InstitutionPanel({job}:{job:Job}){

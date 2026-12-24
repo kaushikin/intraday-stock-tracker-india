@@ -56,7 +56,7 @@ export async function fetchResearchCandles(
     if (exchange !== "NSE" || !/^\d{4}-\d{2}-\d{2}$/.test(notBefore) || notBefore > istDateKey(now)) throw new CandleHistoryError("Invalid post-action history boundary.");
     if (range.fromdate.slice(0, 10) < notBefore) range.fromdate = `${notBefore} 09:15`;
   }
-  const r = await read({ ...params, ...range }, signal);
+
   const validate = (raw: CandleData[]) => {
     // Reject a provider that ignores the requested basis. Never silently filter,
     // rescale, or accept pre-action bars from the initial response or a repair.
@@ -66,7 +66,20 @@ export async function fetchResearchCandles(
     if (q.errors.length) throw new CandleHistoryError(q.errors.join(" "), q.bars);
     return q.bars;
   };
-  let bars = validate(brokerCandles(r.data));
+  let bars:CandleData[]=[],key="";
+  const storage=exchange==="NSE"&&read===getAngelCandleData?await import("./goldPetalAlertStore"):null;
+  if(storage)try{
+    key=(await import("./personalStockStore")).personalStoreKey()+":bars5:"+token+":"+(notBefore||"full");
+    const saved=validate(JSON.parse(await storage.alertRedis(["GET",key])||"[]")).filter(b=>angelTime(new Date(b.time))>=range.fromdate);
+    if(saved.length>=300&&!candleContinuityProblem(saved,asset)){
+      bars=saved;
+      range.fromdate=angelTime(new Date(nextBar(Date.parse(saved.at(-1)!.time),asset)));
+    }
+  }catch{bars=[]}
+  if(!bars.length||range.fromdate<=angelTime(new Date(+now-BAR_MS))&&range.fromdate<=range.todate){
+    const r=await read({...params,...range},signal);
+    bars=validate([...bars,...brokerCandles(r.data)]);
+  }
   if (!bars.length) throw new CandleHistoryError("Angel returned no usable completed candles.");
   const gaps = missingCandleRanges(bars, now, asset);
   for (const range of gaps) {
@@ -79,6 +92,7 @@ export async function fetchResearchCandles(
   }
   const unresolved = candleContinuityProblem(bars, asset);
   if (unresolved) throw new CandleHistoryError(unresolved, bars);
+  if(storage&&key&&!candleProblem(bars,now,300,asset))await storage.alertRedis(["SET",key,JSON.stringify(bars),"EX",172800]).catch(()=>{});
   return bars;
 }
 

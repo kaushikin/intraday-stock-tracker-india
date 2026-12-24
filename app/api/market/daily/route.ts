@@ -1,3 +1,5 @@
+import {dailyRows,type Row} from "@/lib/nseDaily";
+import {alertRedis} from "@/lib/goldPetalAlertStore";
 import {AngelRequestError} from "@/lib/angelErrors";
 import { adjacentSession } from "@/lib/tradingCalendar";
 import { NextRequest, NextResponse } from "next/server";
@@ -64,20 +66,23 @@ export async function POST(req: NextRequest) {
           let job = pending.get(key);
           if (!job) {
             job = (async () => {
-              const response = await getAngelCandleData(
-                {
-                  exchange: "NSE",
-                  symboltoken: instrument.token,
-                  interval: "ONE_DAY",
-                  fromdate: basis ? `${basis.notBefore} 00:00` : `${firstDay} 00:00`,
-                  todate: `${day} 15:30`,
-                },
-                signal,
-              );
-              const history = normalizeDailyWithEvidence(response.data, now), { bars } = history;
+              const first=basis?.notBefore||firstDay;
+              const saved=await dailyRows(symbol,first,day,instrument.token).catch(()=>null);
+              const raw:unknown[]=[];
+              const days=saved?.days||[first,day];
+              for(let i=0;i<days.length;i++){
+                if(saved?.rows[i]){raw.push(saved.rows[i]);continue}
+                const start=days[i];
+                while(i+1<days.length&&!saved?.rows[i+1])i++;
+                const response=await getAngelCandleData({exchange:"NSE",symboltoken:instrument.token,interval:"ONE_DAY",fromdate:start+" 00:00",todate:days[i]+" 15:30"},signal);
+                if(!Array.isArray(response.data))throw Error("Missing daily candles");
+                raw.push(...response.data);
+              }
+              const history=normalizeDailyWithEvidence(raw,now),{bars}=history;
               if (basis && (bars.some(b => b.day < basis.notBefore) || history.excludedSessions.some(day => day < basis.notBefore))) throw new Error("Provider returned pre-action daily candles outside the requested post-bonus history.");
               const issue = dailyProblem(bars, now);
               if (issue) throw new Error(basis ? `${instrument.symbol}: verified ${basis.description} on ${basis.exDate}; post-bonus history only. ${issue}` : issue);
+              if(saved)await alertRedis(["SET",saved.cache,JSON.stringify(bars.map((b):Row=>[b.day+"T09:15:00+05:30",b.open,b.high,b.low,b.close,b.volume])),"EX",1209600]).catch(()=>{});
               cache.set(key, { expires: Date.now() + 15 * 60000, history });
               return history;
             })();
@@ -112,7 +117,7 @@ export async function POST(req: NextRequest) {
       sessionPolicy: "Daily indicators use verified regular sessions. Reviewed special-session rows are validated then explicitly excluded; other invalid sessions remain errors.",
       checkedAt: new Date().toISOString(),
       adjustments:
-        "Provider history: corporate actions must be verified against the broker chart before entry.",
+        "NSE daily archives / Angel One history: corporate actions must be verified against the broker chart before entry.",
     });
   } catch (e) {
     return NextResponse.json(

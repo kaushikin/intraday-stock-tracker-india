@@ -17,13 +17,24 @@ import {validateCandles,candleContinuityProblem} from '@/lib/marketDataQuality';
 export const dynamic='force-dynamic';
 export const maxDuration=300;
 const key=()=>personalStoreKey().replace('personal-stocks:v1','research:v1');
-const read=async()=>JSON.parse(await alertRedis(['GET',key()])||'null') as Job|null;
+async function read(mode?:string,id?:string){
+ const keys=['cash','swing'].map(m=>key()+':'+m);
+ const data:string[]=await alertRedis(['MGET',...keys,key()]);
+ const jobs=data.map(x=>JSON.parse(x||'null') as Job|null);
+ const legacy=jobs.pop();
+ if(legacy&&!jobs.some(j=>j?.mode===legacy.mode)){
+ const k=key()+':'+legacy.mode;
+ await alertRedis(['SET',k,JSON.stringify(legacy),'NX','EX',86400]);
+ jobs.push(JSON.parse(await alertRedis(['GET',k])||'null'));
+ }
+ return jobs.filter((j):j is Job=>!!j&&(!mode||j.mode===mode)&&(!id||j.id===id)).sort((a,b)=>b.updated-a.updated)[0]||null;
+}
 const send=(data:unknown,code=200)=>NextResponse.json(data,{status:code,headers:{'Cache-Control':'private, no-store'}});
 async function save(job:Job,expected:string){
  job.updated=Date.now();
- return await alertRedis(['EVAL',"local x=redis.call('GET',KEYS[1]); if (x and cjson.decode(x).lease or '')~=ARGV[1] then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',86400);return 1",1,key(),expected,JSON.stringify(job)])===1;
+ return await alertRedis(['EVAL',"local x=redis.call('GET',KEYS[1]); if (x and cjson.decode(x).lease or '')~=ARGV[1] then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',86400);return 1",1,key()+':'+job.mode,expected,JSON.stringify(job)])===1;
 }
-export async function GET(){try{return send({job:await read()})}catch{return send({error:'Scan storage unavailable. Recheck shortly.'},503)}}
+export async function GET(req?:NextRequest){try{return send({job:await read(req?.nextUrl.searchParams.get("mode")||undefined)})}catch{return send({error:'Scan storage unavailable. Recheck shortly.'},503)}}
 class Hold extends Error{constructor(message:string,public delay=0,public auto=false){super(message)}}
 async function batch(route:(req:NextRequest)=>Promise<Response>,body:unknown,j:Job){
  for(let i=0;;i++){
@@ -36,7 +47,7 @@ async function batch(route:(req:NextRequest)=>Promise<Response>,body:unknown,j:J
  if(blocked||[401,403,429].includes(res.status))throw new Hold('Angel access or request budget paused. Check Data health.',Math.max(60000,Number(blocked?.retryAfterMs)||0));
  if(!res.ok||!d.success||errors.some(e=>e.retryable||/timed out|network/i.test(e.error||'')))throw Error();
  return d;
- }catch(e){if(e instanceof Hold)throw e;if(i)throw new Hold('Batch unavailable after retry. Resume from the saved count.',30000);j.retries++;await new Promise(r=>setTimeout(r,2000))}
+ }catch(e){if(e instanceof Hold)throw e;if(i)throw new Hold('Batch unavailable after retry. Resume from the saved count.',30000,true);j.retries++;await new Promise(r=>setTimeout(r,2000))}
  }
 }
 async function work(j:Job){
@@ -44,10 +55,10 @@ async function work(j:Job){
  try{
  let lastHistory=0;
  const history=async(symbols:string[])=>{
- const spacing=j.cooldowns?10000:5500;
+ const spacing=swing?0:j.cooldowns?10000:5500;
  const delay=spacing-(Date.now()-lastHistory);
  if(delay>0)await new Promise(r=>setTimeout(r,delay));
- if((await read())?.lease!==j.lease)throw new Hold('Scan changed.');
+ if((await read(j.mode))?.lease!==j.lease)throw new Hold('Scan changed.');
  lastHistory=Date.now();
  return batch(swing?daily:candles,{symbols},j);
  };
@@ -75,7 +86,7 @@ async function work(j:Job){
  }
  await refreshIndex();
  const symbols=pending(j).slice(0,1);
- if((await read())?.lease!==j.lease)return;
+ if((await read(j.mode))?.lease!==j.lease)return;
  const [h,automatic]=await Promise.all([history(symbols),Promise.all(symbols.map(stockResearch))]);
  const q=swing?null:await batch(quotes,{items:symbols.map(symbol=>({symbol,exchange:'NSE',token:'resolve'}))},j);
  const now=new Date();
@@ -114,7 +125,7 @@ async function work(j:Job){
  if(!await save(j,j.lease))return;
  if(Date.now()-start+e.delay<265000){
  await new Promise(resolve=>setTimeout(resolve,e.delay));
- const current=await read();
+ const current=await read(j.mode);
  if(current?.lease===j.lease&&current.state==='paused'&&current.autoResume&&current.day===istDateKey())
  await fetch('https://intraday-stock-tracker-india.vercel.app/api/niftydesk/research',{method:'POST',redirect:'error',headers:{cookie:'app_auth='+process.env.APP_AUTH_TOKEN,origin:'https://intraday-stock-tracker-india.vercel.app','Content-Type':'application/json'},body:JSON.stringify({action:'resume',id:j.id,continuation:j.lease}),signal:AbortSignal.timeout(15000)});
  }
@@ -128,7 +139,13 @@ async function work(j:Job){
 export async function POST(req:NextRequest){
  if(req.headers.get('origin')!==req.nextUrl.origin)return send({error:'Origin mismatch'},403);
  try{
- const {action,mode,id,continuation}=await req.json(),old=await read(),lease=randomUUID();
+ const {action,mode,id,continuation}=await req.json(),old=await read(mode,action==="start"?undefined:id),lease=randomUUID();
+ if(action==='recover'&&old&&old.day===istDateKey()&&old.lease===continuation&&
+ (status(old)==='interrupted'||(old.state==='paused'&&(old.autoResume||old.message.startsWith('Continuing from'))))&&old.retries<12){
+ const next={...old,state:'running' as const,lease,retries:old.retries+1,autoResume:false,retryAt:undefined};
+ if(old.retryAt&&old.retryAt>Date.now()||!await save(next,old.lease))return send({},409);
+ waitUntil(work(next).catch(()=>{}));return send({job:next},202)
+ }
  if(continuation&&old?.lease!==continuation)return send({error:'Superseded'},409);
  if(action==='stop'&&old&&old.id===id&&old.state!=='complete'){
  const stopped={...old,state:'stopped' as const,lease,message:'Stopped by you.'};

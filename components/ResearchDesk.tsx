@@ -16,7 +16,7 @@ export default function ResearchDesk(){
  const [job,setJob]=useState<Job|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[now,setNow]=useState(0),[search,setSearch]=useState(''),[mine,setMine]=useState(false),[notes,setNotes]=useState<Evidence[]>([]),[report,setReport]=useState<ReturnType<typeof daily>|null>(null);
  async function update(action?:string,mode?:string){
  setBusy(true);
- try{const r=await fetch(endpoint,{cache:'no-store',signal:AbortSignal.timeout(35000),...(action?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,mode,id:job?.id})}:{})});
+ try{const r=await fetch(endpoint+(!action&&(mode||job?.mode)?"?mode="+(mode||job?.mode):""),{cache:'no-store',signal:AbortSignal.timeout(35000),...(action?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,mode,id:job?.id})}:{})});
  if(r.status===401)throw Error('Sign in again to reconnect.');
  const d=await r.json();if(!r.ok)throw Error(d.error);setJob(d.job);setError('');
  }catch(e){setError((e as Error).message+' · Refresh to check saved progress.')}finally{setBusy(false)}
@@ -28,8 +28,9 @@ export default function ResearchDesk(){
  const url=URL.createObjectURL(new Blob([JSON.stringify({report,job,notes},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='niftydesk-'+istDateKey()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
  return <div className="space-y-4"><LivePrices/><VerificationPanel/>{job&&<InstitutionPanel job={job}/>}<section className="scanner-card space-y-3">
- <h2 className="text-xl font-semibold">Server scans</h2><p>Check Nifty 50 and My stocks together. Once running, you can close this page. Reopen to see progress. The latest run is kept for 24 hours and replaced by a new scan.</p>
- <div className="flex gap-3 flex-wrap">{['cash','swing'].map(m=><button className="scanner-primary" key={m} disabled={busy||running||cool} onClick={()=>void update('start',m)}>{m==='cash'?'Intraday + replay':'Swing scan'}</button>)}
+ <h2 className="text-xl font-semibold">Server scans</h2><p>Check Nifty 50 and My stocks together. Once running, you can close this page. Reopen to see progress. The latest run for each scan type is kept for 24 hours and replaced by a new scan.</p>
+ <div className="flex gap-3 flex-wrap">{['cash','swing'].map(m=><button className="scanner-primary" key={m} disabled={busy||(job?.mode===m&&(running||cool))} onClick={()=>void update('start',m)}>{m==='cash'?'Intraday + replay':'Swing scan'}</button>)}
+ {['cash','swing'].map(m=><button disabled={busy} key={'view'+m} onClick={()=>void update(undefined,m)}>View {m}</button>)}
  <button disabled={busy} onClick={()=>void update()}>Refresh</button>
  {job&&state!=='complete'&&<button disabled={busy||(!running&&cool)} onClick={()=>void update(running?'stop':'resume')}>{running?'Stop scan':'Resume saved scan'}</button>}</div>
  {error&&<p role="alert" className="text-amber-200">{error}</p>}

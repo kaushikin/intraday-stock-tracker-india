@@ -24,7 +24,8 @@ export async function GET(req:Request){
  if(socket?.readyState===WebSocket.OPEN)socket.ping();
  send({state:'Connected · awaiting fresh ticks'});
  },10000);
- const flush=setInterval(()=>{if(ticks.size){send({ticks:Array.from(ticks.values())});ticks.clear()}},500);
+ const observations:[string,number,number][]=[];
+ const flush=setInterval(()=>{if(ticks.size){send({ticks:Array.from(ticks.values()),observations:observations.splice(0)});ticks.clear()}},500);
  const limit=setTimeout(()=>finish('Renewing feed'),240000);
  function finish(state:string,cancel=false){
  if(ended)return;
@@ -65,7 +66,7 @@ export async function GET(req:Request){
  if(!Buffer.isBuffer(data)||!isIndianMarketOpen())return;
  const tick=decodeTick(data,tokens,Date.now());
  if(!tick||tick.time<(times.get(tick.symbol)||0))return;
- last=Date.now();times.set(tick.symbol,tick.time);ticks.set(tick.symbol,tick);
+ observations.push([tick.symbol,tick.time,tick.price]);last=Date.now();times.set(tick.symbol,tick.time);ticks.set(tick.symbol,tick);
  });
  }
  send({state:'Connecting to Angel One'});
